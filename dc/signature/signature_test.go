@@ -45,7 +45,8 @@ func publish(t *testing.T, name string, pub any, size int) txtMap {
 		material = material[n:]
 	}
 
-	return txtMap{name: records}
+	// Keyed by the absolute name: a lookup of a relative name finds nothing.
+	return txtMap{strings.TrimSuffix(name, ".") + ".": records}
 }
 
 type txtMap map[string][]string
@@ -151,6 +152,17 @@ func TestFetchPublicKeyRejectsNonRSA(t *testing.T) {
 	_, err = signature.FetchPublicKey(t.Context(), dns, "_dck1", "keys.example.net")
 	if !errors.Is(err, signature.ErrKeyNotFound) {
 		t.Errorf("FetchPublicKey = %v, want ErrKeyNotFound", err)
+	}
+}
+
+func TestSignQueryRejectsUnverifiableQueries(t *testing.T) {
+	t.Parallel()
+
+	priv := testKey()
+	for _, query := range []string{"", "domain=example.com&key=_old", "domain=example.com&sig=abc", "a=1&%6Bey=_old", "a=%zz&key=x"} {
+		if signed, err := signature.SignQuery(priv, "_dck1", query); !errors.Is(err, signature.ErrMalformedQuery) {
+			t.Errorf("SignQuery(%q) = %q, %v; want ErrMalformedQuery", query, signed, err)
+		}
 	}
 }
 

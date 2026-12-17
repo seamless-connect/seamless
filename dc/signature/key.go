@@ -145,13 +145,15 @@ func ParsePublicKey(material string) (*rsa.PublicKey, error) {
 }
 
 // FetchPublicKey reads the public key published at <key>.<syncPubKeyDomain>.
-// key must be a dc-key-label (see ValidKeyLabel).
+// key must be a dc-key-label (see ValidKeyLabel). The name is looked up as an
+// absolute name, with a trailing dot, so a resolver never tries it under the
+// host's search domains.
 func FetchPublicKey(ctx context.Context, r Resolver, key, syncPubKeyDomain string) (*rsa.PublicKey, error) {
 	if !ValidKeyLabel(key) {
 		return nil, fmt.Errorf("%w: %q", ErrInvalidKeyLabel, key)
 	}
 
-	name := key + "." + strings.TrimSuffix(syncPubKeyDomain, ".")
+	name := key + "." + strings.TrimSuffix(syncPubKeyDomain, ".") + "."
 	records, err := r.LookupTXT(ctx, name)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrKeyNotFound, name, err)
@@ -159,12 +161,12 @@ func FetchPublicKey(ctx context.Context, r Resolver, key, syncPubKeyDomain strin
 
 	material, err := AssembleKey(records)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", name, err)
+		return nil, fmt.Errorf("%w (at %s)", err, name)
 	}
 
 	pub, err := ParsePublicKey(material)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", name, err)
+		return nil, fmt.Errorf("%w (at %s)", err, name)
 	}
 
 	return pub, nil

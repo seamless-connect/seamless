@@ -15,7 +15,8 @@ const MaxStringLen = 255
 // character-strings (RFC 1035 Section 5.1). A string is either quoted
 // ("v=spf1 ~all") or a run of characters without white space. In both, \X
 // is the character X and \DDD the octet DDD. The strings are returned as
-// octets; they need not be valid UTF-8.
+// octets; they need not be valid UTF-8. A string longer than MaxStringLen
+// octets is an error: it cannot be sent in DNS.
 func ParseTXT(data string) ([]string, error) {
 	var strs []string
 
@@ -33,6 +34,10 @@ func ParseTXT(data string) ([]string, error) {
 			s, i, err = readQuoted(data, i+1)
 		} else {
 			s, i, err = readUnquoted(data, i)
+		}
+
+		if err == nil && len(s) > MaxStringLen {
+			err = fmt.Errorf("string of %d octets, over %d", len(s), MaxStringLen)
 		}
 
 		if err != nil {
