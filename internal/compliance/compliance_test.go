@@ -14,6 +14,7 @@ func TestSuiteWellFormed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(files) == 0 {
 		t.Fatal("no suite files found")
 	}
@@ -22,14 +23,17 @@ func TestSuiteWellFormed(t *testing.T) {
 		Apply: true, ApplySequence: true, ValidateTemplate: true,
 		VerifySignature: true, PublicKey: true,
 	}
+
 	ids := map[string]string{}
 	for _, f := range files {
 		if f.Version != Version {
 			t.Errorf("%s: version %q, want %q", f.Path, f.Version, Version)
 		}
+
 		if !folders[f.SuiteType] {
 			t.Errorf("%s: unknown suite_type %q", f.Path, f.SuiteType)
 		}
+
 		if dir := path.Dir(f.Path); dir != string(f.SuiteType) {
 			t.Errorf("%s: suite_type %q in folder %q", f.Path, f.SuiteType, dir)
 		}
@@ -37,17 +41,21 @@ func TestSuiteWellFormed(t *testing.T) {
 		var cases []struct {
 			ID string `yaml:"id"`
 		}
+
 		if err := f.Tests.Decode(&cases); err != nil {
 			t.Fatalf("%s: %v", f.Path, err)
 		}
+
 		for _, c := range cases {
 			if c.ID == "" {
 				t.Errorf("%s: case without id", f.Path)
 				continue
 			}
+
 			if prev, ok := ids[c.ID]; ok {
 				t.Errorf("case id %q in both %s and %s", c.ID, prev, f.Path)
 			}
+
 			ids[c.ID] = f.Path
 		}
 	}
@@ -62,28 +70,34 @@ func TestTemplateRefsExist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	type ref struct {
 		ProviderID string `yaml:"providerId"`
 		ServiceID  string `yaml:"serviceId"`
 	}
+
 	for _, f := range files {
 		if f.SuiteType != Apply {
 			continue
 		}
+
 		var cases []struct {
 			ID    string `yaml:"id"`
 			Input struct {
 				TemplateRef *ref `yaml:"template_ref"`
 			} `yaml:"input"`
 		}
+
 		if err := f.Tests.Decode(&cases); err != nil {
 			t.Fatalf("%s: %v", f.Path, err)
 		}
+
 		for _, c := range cases {
 			r := c.Input.TemplateRef
 			if r == nil {
 				continue
 			}
+
 			if _, err := Template(r.ProviderID, r.ServiceID); err != nil {
 				t.Errorf("%s: case %s: template_ref %s/%s: %v", f.Path, c.ID, r.ProviderID, r.ServiceID, err)
 			}

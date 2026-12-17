@@ -19,6 +19,7 @@ func TestCompliancePublicKey(t *testing.T) {
 			for i, strs := range c.Input.TXTRecords {
 				records[i] = joinStrings(strs)
 			}
+
 			got, err := signature.AssembleKey(records)
 
 			switch want := c.Expect.Key; {
@@ -60,9 +61,11 @@ func joinStrings(strs []string) string {
 	for _, s := range strs {
 		n += len(s)
 	}
+
 	b := make([]byte, 0, n)
 	for _, s := range strs {
 		b = append(b, s...)
 	}
+
 	return string(b)
 }

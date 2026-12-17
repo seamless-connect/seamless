@@ -58,23 +58,28 @@ func Files() ([]File, error) {
 		if err != nil {
 			return err
 		}
+
 		if d.IsDir() || path.Ext(p) != ".yaml" {
 			return nil
 		}
+
 		data, err := suiteFS.ReadFile(p)
 		if err != nil {
 			return err
 		}
+
 		f := File{Path: strings.TrimPrefix(p, "suite/")}
 		if err := decodeStrict(data, &f); err != nil {
 			return fmt.Errorf("%s: %w", f.Path, err)
 		}
+
 		files = append(files, f)
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, nil
 }
@@ -88,20 +93,25 @@ func Cases[T any](tb testing.TB, st SuiteType) []T {
 	if err != nil {
 		tb.Fatalf("load compliance suite: %v", err)
 	}
+
 	var cases []T
 	for _, f := range files {
 		if f.SuiteType != st {
 			continue
 		}
+
 		var batch []T
 		if err := decodeNodeStrict(&f.Tests, &batch); err != nil {
 			tb.Fatalf("%s: %v", f.Path, err)
 		}
+
 		cases = append(cases, batch...)
 	}
+
 	if len(cases) == 0 {
 		tb.Fatalf("compliance suite has no %s cases", st)
 	}
+
 	return cases
 }
 
@@ -123,8 +133,10 @@ func decodeNodeStrict(n *yaml.Node, v any) error {
 	if err != nil {
 		return err
 	}
+
 	if err := decodeStrict(data, v); err != nil {
 		return fmt.Errorf("decode cases: %w", err)
 	}
+
 	return nil
 }
