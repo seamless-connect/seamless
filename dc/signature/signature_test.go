@@ -24,6 +24,7 @@ var testKey = sync.OnceValue(func() *rsa.PrivateKey {
 	if err != nil {
 		panic(err)
 	}
+
 	return k
 })
 
@@ -35,6 +36,7 @@ func publish(t *testing.T, name string, pub any, size int) txtMap {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	material := base64.StdEncoding.EncodeToString(der)
 	var records []string
 	for i := 0; len(material) > 0; i++ {
@@ -42,6 +44,7 @@ func publish(t *testing.T, name string, pub any, size int) txtMap {
 		records = append(records, fmt.Sprintf("p=%d,a=RS256,d=%s", i, material[:n]))
 		material = material[n:]
 	}
+
 	return txtMap{name: records}
 }
 
@@ -51,6 +54,7 @@ func (m txtMap) LookupTXT(_ context.Context, name string) ([]string, error) {
 	if r, ok := m[name]; ok {
 		return r, nil
 	}
+
 	return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 }
 
@@ -65,6 +69,7 @@ func TestSignAndVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if err := signature.Verify(t.Context(), dns, "keys.example.net", signed); err != nil {
 		t.Fatalf("Verify(signed) = %v", err)
 	}
@@ -82,6 +87,7 @@ func TestSignAndVerify(t *testing.T) {
 		{"key with a dot", strings.Replace(signed, "key=_dck1", "key=_dck1.keys", 1), signature.ErrInvalidKeyLabel},
 		{"key twice", signed + "&key=_dck1", signature.ErrMalformedQuery},
 	}
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -89,6 +95,7 @@ func TestSignAndVerify(t *testing.T) {
 			if !errors.Is(err, tt.want) {
 				t.Errorf("Verify = %v, want %v", err, tt.want)
 			}
+
 			if !errors.Is(err, signature.ErrInvalidSignature) {
 				t.Errorf("Verify = %v, does not wrap ErrInvalidSignature", err)
 			}
@@ -115,6 +122,7 @@ func TestVerifyDataSigEncodings(t *testing.T) {
 			t.Errorf("%s: VerifyData = %v", name, err)
 		}
 	}
+
 	for name, s := range map[string]string{
 		"line break":       sig[:10] + "\n" + sig[10:],
 		"bad escape":       "%2G" + sig,
@@ -124,6 +132,7 @@ func TestVerifyDataSigEncodings(t *testing.T) {
 		if strings.HasSuffix(name, "?") && !strings.HasSuffix(sig, "=") {
 			continue // a 2048-bit signature has no padding to remove
 		}
+
 		if err := signature.VerifyData(&priv.PublicKey, data, s); err == nil {
 			t.Errorf("%s: VerifyData = nil, want error", name)
 		}
@@ -137,6 +146,7 @@ func TestFetchPublicKeyRejectsNonRSA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	dns := publish(t, "_dck1.keys.example.net", &ec.PublicKey, 400)
 	_, err = signature.FetchPublicKey(t.Context(), dns, "_dck1", "keys.example.net")
 	if !errors.Is(err, signature.ErrKeyNotFound) {
@@ -162,14 +172,17 @@ func TestSplitQuery(t *testing.T) {
 		{raw: "a%zz=1", wantErr: true},
 		{raw: "key=%zz", wantErr: true},
 	}
+
 	for _, tt := range tests {
 		got, err := signature.SplitQuery(tt.raw)
 		if tt.wantErr {
 			if !errors.Is(err, signature.ErrMalformedQuery) {
 				t.Errorf("SplitQuery(%q) error = %v, want ErrMalformedQuery", tt.raw, err)
 			}
+
 			continue
 		}
+
 		if err != nil || got != tt.want {
 			t.Errorf("SplitQuery(%q) = %+v, %v; want %+v", tt.raw, got, err, tt.want)
 		}
@@ -209,10 +222,12 @@ func ExampleSignQuery() {
 	if err != nil {
 		panic(err)
 	}
+
 	signed, err := signature.SignQuery(priv, "_dck1", "domain=example.com&IP=192.0.2.1")
 	if err != nil {
 		panic(err)
 	}
+
 	fmt.Println(strings.HasPrefix(signed, "domain=example.com&IP=192.0.2.1&sig="))
 	fmt.Println(strings.HasSuffix(signed, "&key=_dck1"))
 	// Output:

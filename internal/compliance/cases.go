@@ -57,11 +57,14 @@ func (d DNS) LookupTXT(_ context.Context, name string) ([]string, error) {
 		if !strings.EqualFold(strings.TrimSuffix(owner, "."), want) {
 			continue
 		}
+
 		txt := make([]string, len(records))
 		for i, strs := range records {
 			txt[i] = strings.Join(strs, "")
 		}
+
 		return txt, nil
 	}
+
 	return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
 }
