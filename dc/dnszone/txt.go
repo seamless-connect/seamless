@@ -34,8 +34,9 @@ func ParseTXT(data string) ([]string, error) {
 		} else {
 			s, i, err = readUnquoted(data, i)
 		}
+
 		if err != nil {
-			return nil, fmt.Errorf("dnszone: TXT %q: %w", data, err)
+			return nil, fmt.Errorf("%w %q: %w", ErrMalformedTXT, data, err)
 		}
 
 		strs = append(strs, s)
@@ -90,6 +91,7 @@ func splitAt(s string, limit int) int {
 	for n > limit-utf8.UTFMax && n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}
+
 	if n == 0 || !utf8.RuneStart(s[n]) {
 		return limit // not UTF-8: split anywhere
 	}
@@ -126,6 +128,7 @@ func readQuoted(data string, i int) (string, int, error) {
 			if err != nil {
 				return "", 0, err
 			}
+
 			i = n
 		default:
 			b.WriteByte(c)
@@ -152,6 +155,7 @@ func readUnquoted(data string, i int) (string, int, error) {
 		if err != nil {
 			return "", 0, err
 		}
+
 		i = n
 	}
 
@@ -178,6 +182,7 @@ func readEscape(b *strings.Builder, data string, i int) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf(`\%s is above 255`, data[i+1:i+4])
 	}
+
 	b.WriteByte(byte(v))
 
 	return i + 4, nil

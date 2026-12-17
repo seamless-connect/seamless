@@ -123,28 +123,15 @@ type Options struct {
 	SkipTags []string
 }
 
-// RunApply runs every apply case selected by opts as a subtest.
+// RunApply runs every apply case selected by opts as a subtest. Problems
+// fail the subtest; warnings are logged.
 func RunApply(t *testing.T, opts Options, apply ApplyFunc) {
 	t.Helper()
 
 	for _, c := range Cases[ApplyCase](t, Apply) {
 		t.Run(c.ID, func(t *testing.T) {
 			t.Parallel()
-			skipUnselected(t, opts, c.Meta)
-
-			tmpl, err := caseTemplate(c.Input.Template, c.Input.TemplateRef, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			in, err := applyInput(tmpl, c.Input.Domain, c.Input.ApplyParams, DNSRecords(c.Input.Zone))
-			if err != nil {
-				t.Skip(err)
-			}
-
-			got, err := apply(t.Context(), in)
-			for _, p := range CheckApply(c.Expect, got, err) {
-				t.Error(p)
-			}
+			report(t, opts, c.Meta, func() caseResult { return runApplyCase(t.Context(), c, apply) })
 		})
 	}
 }
@@ -158,37 +145,110 @@ func RunApplySequence(t *testing.T, opts Options, newApply func() ApplyFunc) {
 	for _, c := range Cases[ApplySequenceCase](t, ApplySequence) {
 		t.Run(c.ID, func(t *testing.T) {
 			t.Parallel()
-			skipUnselected(t, opts, c.Meta)
-
-			apply := newApply()
-			zone := DNSRecords(c.Input.Zone)
-
-			for i, step := range c.Input.Steps {
-				tmpl, err := caseTemplate(yaml.Node{}, &step.TemplateRef, c.Input.Templates)
-				if err != nil {
-					t.Fatalf("step %d: %v", i+1, err)
-				}
-				in, err := applyInput(tmpl, c.Input.Domain, step.ApplyParams, zone)
-				if err != nil {
-					t.Skip(err)
-				}
-
-				got, err := apply(t.Context(), in)
-				for _, p := range CheckApply(step.Expect, got, err) {
-					t.Errorf("step %d: %s", i+1, p)
-				}
-				if err == nil {
-					zone = got
-				}
-			}
+			report(t, opts, c.Meta, func() caseResult { return runSequenceCase(t.Context(), c, newApply()) })
 		})
 	}
 }
 
-// CheckApply checks the result of one apply against exp and returns the
-// problems found. A nil exp means the apply must succeed and nothing else is
-// checked.
-func CheckApply(exp *Expect, got []dnszone.Record, err error) []string {
+// Result is the outcome of checking one apply.
+type Result struct {
+	// Problems fail the case.
+	Problems []string
+	// Warnings are reported without failing it: TTL mismatches.
+	Warnings []string
+}
+
+// OK reports whether there are no problems.
+func (r Result) OK() bool { return len(r.Problems) == 0 }
+
+// caseResult is the outcome of running one case. skip is set when the case
+// cannot be run, with the reason.
+type caseResult struct {
+	Result
+	skip string
+}
+
+// report skips m when opts does not select it, and otherwise runs it and
+// reports the result on t.
+func report(t *testing.T, opts Options, m Meta, run func() caseResult) {
+	t.Helper()
+
+	if reason := unselected(opts, m); reason != "" {
+		t.Skip(reason)
+	}
+
+	r := run()
+	if r.skip != "" {
+		t.Skip(r.skip)
+	}
+
+	for _, w := range r.Warnings {
+		t.Log("warning: " + w)
+	}
+
+	for _, p := range r.Problems {
+		t.Error(p)
+	}
+}
+
+// runApplyCase applies the case once and checks the result.
+func runApplyCase(ctx context.Context, c ApplyCase, apply ApplyFunc) caseResult {
+	tmpl, err := caseTemplate(c.Input.Template, c.Input.TemplateRef, nil)
+	if err != nil {
+		return caseResult{Result: Result{Problems: []string{err.Error()}}}
+	}
+
+	in, err := applyInput(tmpl, c.Input.Domain, c.Input.ApplyParams, DNSRecords(c.Input.Zone))
+	if err != nil {
+		return caseResult{skip: err.Error()}
+	}
+
+	got, err := apply(ctx, in)
+
+	return caseResult{Result: CheckApply(c.Expect, got, err)}
+}
+
+// runSequenceCase applies the steps of the case in order and checks each.
+// A step starts from the zone after the last step that succeeded.
+func runSequenceCase(ctx context.Context, c ApplySequenceCase, apply ApplyFunc) caseResult {
+	var res caseResult
+
+	zone := DNSRecords(c.Input.Zone)
+	for i, step := range c.Input.Steps {
+		prefix := fmt.Sprintf("step %d: ", i+1)
+
+		tmpl, err := caseTemplate(yaml.Node{}, &step.TemplateRef, c.Input.Templates)
+		if err != nil {
+			res.Problems = append(res.Problems, prefix+err.Error())
+			return res
+		}
+
+		in, err := applyInput(tmpl, c.Input.Domain, step.ApplyParams, zone)
+		if err != nil {
+			return caseResult{skip: prefix + err.Error()}
+		}
+
+		got, err := apply(ctx, in)
+		r := CheckApply(step.Expect, got, err)
+		for _, p := range r.Problems {
+			res.Problems = append(res.Problems, prefix+p)
+		}
+
+		for _, w := range r.Warnings {
+			res.Warnings = append(res.Warnings, prefix+w)
+		}
+
+		if err == nil {
+			zone = got
+		}
+	}
+
+	return res
+}
+
+// CheckApply checks the result of one apply against exp. A nil exp means
+// the apply must succeed and nothing else is checked.
+func CheckApply(exp *Expect, got []dnszone.Record, err error) Result {
 	if exp == nil {
 		exp = &Expect{Outcome: "success"}
 	}
@@ -196,42 +256,52 @@ func CheckApply(exp *Expect, got []dnszone.Record, err error) []string {
 	switch exp.Outcome {
 	case "error":
 		if err == nil {
-			return []string{"apply succeeded, want error"}
+			return Result{Problems: []string{"apply succeeded, want error"}}
 		}
-		return nil
+
+		return Result{}
 	case "success":
 		if err != nil {
-			return []string{fmt.Sprintf("apply failed: %v", err)}
+			return Result{Problems: []string{fmt.Sprintf("apply failed: %v", err)}}
 		}
 	default:
-		return []string{fmt.Sprintf("unknown outcome %q", exp.Outcome)}
+		return Result{Problems: []string{fmt.Sprintf("unknown outcome %q", exp.Outcome)}}
 	}
 
-	var problems []string
+	var r Result
 	if exp.Zone != nil {
-		if d := CompareZone(got, *exp.Zone); !d.OK() {
-			problems = append(problems, "zone differs:\n"+d.String())
-		}
+		r.add("zone differs", CompareZone(got, *exp.Zone))
 	}
+
 	if exp.Contains != nil {
-		if d := CompareContains(got, *exp.Contains); !d.OK() {
-			problems = append(problems, "zone lacks records:\n"+d.String())
-		}
+		r.add("zone lacks records", CompareContains(got, *exp.Contains))
 	}
 
 	names := make([]string, 0, len(exp.SPFTerms))
 	for name := range exp.SPFTerms {
 		names = append(names, name)
 	}
+
 	slices.Sort(names)
 
 	for _, name := range names {
 		if p := checkSPF(got, name, exp.SPFTerms[name]); p != "" {
-			problems = append(problems, p)
+			r.Problems = append(r.Problems, p)
 		}
 	}
 
-	return problems
+	return r
+}
+
+// add records the differences of d as one problem and its TTL mismatches as
+// warnings.
+func (r *Result) add(problem string, d ZoneDiff) {
+	if !d.OK() {
+		mismatch := ZoneDiff{Missing: d.Missing, Unexpected: d.Unexpected}
+		r.Problems = append(r.Problems, problem+":\n"+mismatch.String())
+	}
+
+	r.Warnings = append(r.Warnings, d.Warnings()...)
 }
 
 func checkSPF(got []dnszone.Record, name string, want *[]string) string {
@@ -247,35 +317,36 @@ func checkSPF(got []dnszone.Record, name string, want *[]string) string {
 		return fmt.Sprintf("no SPF record at %s, want terms %q", name, *want)
 	}
 
-	w := slices.Clone(*want)
-	slices.Sort(w)
-	if !slices.Equal(terms, w) {
+	if w := termSet(*want); !slices.Equal(terms, w) {
 		return fmt.Sprintf("SPF terms at %s = %q, want %q", name, terms, w)
 	}
 
 	return ""
 }
 
-func skipUnselected(t *testing.T, opts Options, m Meta) {
-	t.Helper()
-
+// unselected returns why opts does not select the case m, or "" when it
+// does.
+func unselected(opts Options, m Meta) string {
 	if reason, ok := suiteIssues[m.ID]; ok {
-		t.Skip("suite issue: " + reason)
+		return "suite issue: " + reason
 	}
 
 	want := KindNonTracking
 	if opts.Tracking {
 		want = KindTracking
 	}
+
 	if m.Kind != KindBoth && m.Kind != want {
-		t.Skipf("kind %s", m.Kind)
+		return "kind " + m.Kind
 	}
 
 	for _, tag := range m.Tags {
 		if slices.Contains(opts.SkipTags, tag) {
-			t.Skipf("tag %s", tag)
+			return "tag " + tag
 		}
 	}
+
+	return ""
 }
 
 // caseTemplate returns the template of a case as JSON: the inline template,
@@ -285,6 +356,7 @@ func caseTemplate(tmpl yaml.Node, ref *TemplateRef, inline []yaml.Node) ([]byte,
 	if !tmpl.IsZero() {
 		return nodeJSON(&tmpl)
 	}
+
 	if ref == nil {
 		return nil, errors.New("case has neither template nor template_ref")
 	}
@@ -294,6 +366,7 @@ func caseTemplate(tmpl yaml.Node, ref *TemplateRef, inline []yaml.Node) ([]byte,
 		if err := inline[i].Decode(&ids); err != nil {
 			return nil, err
 		}
+
 		if strings.EqualFold(ids.ProviderID, ref.ProviderID) && strings.EqualFold(ids.ServiceID, ref.ServiceID) {
 			return nodeJSON(&inline[i])
 		}

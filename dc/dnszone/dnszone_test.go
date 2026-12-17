@@ -1,6 +1,7 @@
 package dnszone_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ func TestRecordString(t *testing.T) {
 		{dnszone.Record{Name: "example.com.", Type: dnszone.TypeTXT, TTL: 0, Data: `"a b"`}, `example.com. 0 TXT "a b"`},
 		{dnszone.Record{Name: "example.com.", Type: dnszone.TypeREDIR301, Data: "https://example.net/"}, "example.com. REDIR301 https://example.net/"},
 	}
+
 	for _, tt := range tests {
 		if got := tt.rec.String(); got != tt.want {
 			t.Errorf("String() = %q, want %q", got, tt.want)
@@ -62,6 +64,7 @@ func TestParseTXT(t *testing.T) {
 		{`a\ b`, []string{"a b"}},
 		{`"bücher"`, []string{"bücher"}},
 	}
+
 	for _, tt := range tests {
 		got, err := dnszone.ParseTXT(tt.data)
 		if err != nil || !slices.Equal(got, tt.want) {
@@ -70,8 +73,8 @@ func TestParseTXT(t *testing.T) {
 	}
 
 	for _, bad := range []string{`"open`, `"a\`, `"\12"`, `"\256"`, `a\`} {
-		if got, err := dnszone.ParseTXT(bad); err == nil {
-			t.Errorf("ParseTXT(%q) = %q, want error", bad, got)
+		if got, err := dnszone.ParseTXT(bad); !errors.Is(err, dnszone.ErrMalformedTXT) {
+			t.Errorf("ParseTXT(%q) = %q, %v; want ErrMalformedTXT", bad, got, err)
 		}
 	}
 }
@@ -89,6 +92,7 @@ func TestFormatTXT(t *testing.T) {
 		{"tab\there", `"tab\009here"`},
 		{strings.Repeat("a", 256), `"` + strings.Repeat("a", 255) + `" "a"`},
 	}
+
 	for _, tt := range tests {
 		if got := dnszone.FormatTXT(tt.text); got != tt.want {
 			t.Errorf("FormatTXT(%q) = %q, want %q", tt.text, got, tt.want)
@@ -114,6 +118,7 @@ func TestFormatTXTRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ParseTXT(FormatTXT(%q)): %v", text, err)
 		}
+
 		if got := strings.Join(strs, ""); got != text {
 			t.Errorf("round trip of %q gave %q", text, got)
 		}
@@ -134,6 +139,7 @@ func TestFormatTXTKeepsRunesWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if len(strs) != 2 || strs[1] != "ü" {
 		t.Errorf("strings = %q, want the ü whole in the second", strs)
 	}
@@ -168,6 +174,7 @@ func TestCanonicalName(t *testing.T) {
 		{".", "."},
 		{"", "."},
 	}
+
 	for _, tt := range tests {
 		got, err := dnszone.CanonicalName(tt.name)
 		if err != nil || got != tt.want {
@@ -175,7 +182,7 @@ func TestCanonicalName(t *testing.T) {
 		}
 	}
 
-	if got, err := dnszone.CanonicalName("a\u200d.example.com"); err == nil {
-		t.Errorf("CanonicalName of a label with a lone joiner = %q, want error", got)
+	if got, err := dnszone.CanonicalName("a\u200d.example.com"); !errors.Is(err, dnszone.ErrInvalidName) {
+		t.Errorf("CanonicalName of a label with a lone joiner = %q, %v; want ErrInvalidName", got, err)
 	}
 }

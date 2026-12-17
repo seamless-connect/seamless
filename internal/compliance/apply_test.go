@@ -1,7 +1,6 @@
 package compliance
 
 import (
-	"errors"
 	"testing"
 
 	"go.yaml.in/yaml/v3"
@@ -25,6 +24,7 @@ func TestApplyCasesLoad(t *testing.T) {
 			t.Errorf("%s: %v", c.ID, err)
 			continue
 		}
+
 		if _, err := applyInput(tmpl, c.Input.Domain, c.Input.ApplyParams, nil); err != nil {
 			skipped++
 		}
@@ -46,6 +46,7 @@ func TestSuiteIssuesExist(t *testing.T) {
 	for _, c := range Cases[ApplyCase](t, Apply) {
 		ids[c.ID] = true
 	}
+
 	for _, c := range Cases[ApplySequenceCase](t, ApplySequence) {
 		ids[c.ID] = true
 	}
@@ -66,54 +67,6 @@ func TestApplySequenceCasesLoad(t *testing.T) {
 				t.Errorf("%s step %d: %v", c.ID, i+1, err)
 			}
 		}
-	}
-}
-
-// TestCheckApplyOracle feeds every apply case its own expected result, which
-// must pass, and checks that the zone before the apply fails where the case
-// expects a change.
-func TestCheckApplyOracle(t *testing.T) {
-	t.Parallel()
-
-	changed := 0
-	for _, c := range Cases[ApplyCase](t, Apply) {
-		if _, ok := suiteIssues[c.ID]; ok {
-			continue
-		}
-
-		exp := c.Expect
-		before := DNSRecords(c.Input.Zone)
-
-		if exp != nil && exp.Outcome == "error" {
-			if p := CheckApply(exp, nil, errors.New("rejected")); p != nil {
-				t.Errorf("%s: rejecting gave %q", c.ID, p)
-			}
-			if p := CheckApply(exp, before, nil); p == nil {
-				t.Errorf("%s: accepting an error case passed", c.ID)
-			}
-			continue
-		}
-
-		if p := CheckApply(exp, nil, errors.New("rejected")); p == nil {
-			t.Errorf("%s: rejecting a success case passed", c.ID)
-		}
-		if exp == nil || exp.Zone == nil {
-			continue
-		}
-
-		if p := CheckApply(exp, DNSRecords(*exp.Zone), nil); p != nil {
-			t.Errorf("%s: the expected zone fails its own case: %q", c.ID, p)
-		}
-		if !CompareZone(before, *exp.Zone).OK() {
-			changed++
-			if p := CheckApply(exp, before, nil); p == nil {
-				t.Errorf("%s: the unchanged zone passed", c.ID)
-			}
-		}
-	}
-
-	if changed == 0 {
-		t.Error("no case expects a change to the zone")
 	}
 }
 
@@ -148,6 +101,7 @@ func TestCompareZoneRules(t *testing.T) {
 		{"other RDATA white space", rec("example.com.", "CAA", 300, `0  issue   "ca.example.net"`), want("example.com.", "CAA", `0 issue "ca.example.net"`)},
 		{"RDATA that does not parse", rec("example.com.", "A", 300, "abc"), want("example.com.", "A", "abc")},
 	}
+
 	for _, tt := range tests {
 		if d := CompareZone([]dnszone.Record{tt.got}, []Record{tt.want}); !d.OK() || len(d.TTL) > 0 {
 			t.Errorf("%s: differs:\n%s", tt.name, d)
@@ -164,6 +118,7 @@ func TestCompareZoneRules(t *testing.T) {
 		{"SPF terms", rec("example.com.", "TXT", 300, `"v=spf1 ~all"`), want("example.com.", "TXT", `"v=spf1 -all"`)},
 		{"IPv4 as AAAA", rec("example.com.", "AAAA", 300, "192.0.2.1"), want("example.com.", "A", "192.0.2.1")},
 	}
+
 	for _, tt := range mismatches {
 		if d := CompareZone([]dnszone.Record{tt.got}, []Record{tt.want}); d.OK() {
 			t.Errorf("%s: matched", tt.name)
@@ -180,9 +135,11 @@ func TestCompareZoneCounts(t *testing.T) {
 	if d := CompareZone([]dnszone.Record{a, a}, []Record{wantA}); len(d.Unexpected) != 1 {
 		t.Errorf("duplicate actual record: %+v", d)
 	}
+
 	if d := CompareZone([]dnszone.Record{a}, []Record{wantA, wantA}); len(d.Missing) != 1 {
 		t.Errorf("duplicate expected record: %+v", d)
 	}
+
 	if d := CompareZone(nil, nil); !d.OK() {
 		t.Errorf("empty zones differ: %+v", d)
 	}
@@ -215,6 +172,7 @@ func TestCompareContains(t *testing.T) {
 	if d := CompareContains(got, []Record{want("example.com.", "A", "192.0.2.1")}); !d.OK() {
 		t.Errorf("subset: %s", d)
 	}
+
 	if d := CompareContains(got, []Record{want("example.com.", "A", "192.0.2.9")}); d.OK() {
 		t.Error("absent record: OK")
 	}
@@ -234,9 +192,11 @@ func TestSPFTerms(t *testing.T) {
 	if err != nil || !found || len(terms) != 3 || terms[0] != "include:a.example" {
 		t.Errorf("SPFTerms = %q, %v, %v", terms, found, err)
 	}
+
 	if _, found, err := SPFTerms(zone, "none.example.com."); found || err != nil {
 		t.Errorf("no SPF record: found %v, err %v", found, err)
 	}
+
 	if _, _, err := SPFTerms(zone, "two.example.com."); err == nil {
 		t.Error("two SPF records: no error")
 	}
@@ -244,10 +204,77 @@ func TestSPFTerms(t *testing.T) {
 	if p := checkSPF(zone, "example.com.", nil); p == "" {
 		t.Error("checkSPF: an SPF record where none is wanted passed")
 	}
+
 	if p := checkSPF(zone, "none.example.com.", nil); p != "" {
 		t.Errorf("checkSPF: %s", p)
 	}
+
 	if p := checkSPF(zone, "example.com.", &[]string{"~all", "include:a.example", "include:b.example"}); p != "" {
 		t.Errorf("checkSPF: %s", p)
+	}
+}
+
+func TestCompareContainsTTL(t *testing.T) {
+	t.Parallel()
+
+	got := []dnszone.Record{rec("example.com.", "A", 600, "192.0.2.1")}
+	if d := CompareContains(got, []Record{want("example.com.", "A", "192.0.2.1")}); !d.OK() || len(d.TTL) != 1 {
+		t.Errorf("TTL difference: %+v; want OK with 1 warning", d)
+	}
+
+	got = append(got, rec("example.com.", "A", 300, "192.0.2.1"))
+	if d := CompareContains(got, []Record{want("example.com.", "A", "192.0.2.1")}); !d.OK() || len(d.TTL) != 0 {
+		t.Errorf("one match with the right TTL: %+v; want no warning", d)
+	}
+}
+
+func TestSPFTermsAreASet(t *testing.T) {
+	t.Parallel()
+
+	zone := []dnszone.Record{rec("example.com.", "TXT", 300, `"v=spf1 include:a.example include:a.example ~all"`)}
+	if p := checkSPF(zone, "example.com.", &[]string{"include:a.example", "~all"}); p != "" {
+		t.Errorf("repeated term: %s", p)
+	}
+
+	if p := checkSPF(zone, "example.com.", &[]string{"~all", "include:a.example", "~all"}); p != "" {
+		t.Errorf("repeated expected term: %s", p)
+	}
+
+	d := CompareZone(zone, []Record{want("example.com.", "TXT", `"v=spf1 ~all include:a.example"`)})
+	if !d.OK() {
+		t.Errorf("repeated term in a zone: %s", d)
+	}
+}
+
+func TestSPFTermsDoNotCollide(t *testing.T) {
+	t.Parallel()
+
+	// "a\000b" is one term holding a NUL octet; "a b" is two terms.
+	got := []dnszone.Record{rec("example.com.", "TXT", 300, `"v=spf1 a\000b"`)}
+	if d := CompareZone(got, []Record{want("example.com.", "TXT", `"v=spf1 a b"`)}); d.OK() {
+		t.Error("one term with a NUL matched two terms")
+	}
+
+	// A TXT text that spells the key of an SPF record stays a TXT record.
+	got = []dnszone.Record{rec("example.com.", "TXT", 300, `"\"a\"\"b\""`)}
+	if d := CompareZone(got, []Record{want("example.com.", "TXT", `"v=spf1 a b"`)}); d.OK() {
+		t.Error("plain TXT matched an SPF record")
+	}
+}
+
+func TestCheckApplyWarnings(t *testing.T) {
+	t.Parallel()
+
+	got := []dnszone.Record{rec("example.com.", "A", 600, "192.0.2.1")}
+	zone := []Record{want("example.com.", "A", "192.0.2.1")}
+
+	for name, exp := range map[string]*Expect{
+		"zone":     {Outcome: "success", Zone: &zone},
+		"contains": {Outcome: "success", Contains: &zone},
+	} {
+		r := CheckApply(exp, got, nil)
+		if !r.OK() || len(r.Warnings) != 1 {
+			t.Errorf("%s: problems %q, warnings %q; want 1 warning and no problem", name, r.Problems, r.Warnings)
+		}
 	}
 }

@@ -10,8 +10,19 @@
 package dnszone
 
 import (
+	"errors"
 	"strconv"
 	"strings"
+)
+
+// Errors returned by this package. They are wrapped with detail; test for
+// them with errors.Is.
+var (
+	// ErrMalformedTXT is returned for TXT RDATA that is not valid
+	// presentation format.
+	ErrMalformedTXT = errors.New("dnszone: malformed TXT data")
+	// ErrInvalidName is returned for a name that has no IDNA A-label form.
+	ErrInvalidName = errors.New("dnszone: invalid name")
 )
 
 // Type is a resource record type mnemonic in upper case, such as "A" or

@@ -31,8 +31,9 @@ func CanonicalName(name string) (string, error) {
 
 		a, err := idna.Lookup.ToASCII(label)
 		if err != nil {
-			return "", fmt.Errorf("dnszone: name %q: label %q: %w", name, label, err)
+			return "", fmt.Errorf("%w %q: label %q: %w", ErrInvalidName, name, label, err)
 		}
+
 		labels[i] = a
 	}
 

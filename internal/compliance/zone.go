@@ -63,20 +63,32 @@ func (d ZoneDiff) OK() bool {
 	return len(d.Missing) == 0 && len(d.Unexpected) == 0
 }
 
-// String describes the differences, one per line.
+// String describes the differences, one per line, TTL warnings included.
 func (d ZoneDiff) String() string {
 	var b strings.Builder
 	for _, r := range d.Missing {
 		fmt.Fprintf(&b, "missing:    %s\n", r.DNSRecord())
 	}
+
 	for _, r := range d.Unexpected {
 		fmt.Fprintf(&b, "unexpected: %s\n", r)
 	}
-	for _, m := range d.TTL {
-		fmt.Fprintf(&b, "TTL %d, want %d: %s\n", m.Got.TTL, *m.Want.TTL, m.Got)
+
+	for _, w := range d.Warnings() {
+		b.WriteString(w + "\n")
 	}
 
 	return b.String()
+}
+
+// Warnings describes the TTL mismatches, one per element.
+func (d ZoneDiff) Warnings() []string {
+	out := make([]string, len(d.TTL))
+	for i, m := range d.TTL {
+		out[i] = fmt.Sprintf("TTL %d, want %d: %s", m.Got.TTL, *m.Want.TTL, m.Got)
+	}
+
+	return out
 }
 
 // CompareZone compares a whole zone with the expected records by the
@@ -85,7 +97,7 @@ func (d ZoneDiff) String() string {
 func CompareZone(got []dnszone.Record, want []Record) ZoneDiff {
 	var d ZoneDiff
 
-	pending := map[string][]Record{}
+	pending := map[recordKey][]Record{}
 	for _, w := range want {
 		k := matchKey(w.DNSRecord())
 		pending[k] = append(pending[k], w)
@@ -118,26 +130,35 @@ func CompareZone(got []dnszone.Record, want []Record) ZoneDiff {
 }
 
 // CompareContains checks that every expected record matches an actual one.
-// Other actual records are allowed.
+// Other actual records are allowed. An expected record whose matches all
+// have another TTL gives a TTL warning.
 func CompareContains(got []dnszone.Record, want []Record) ZoneDiff {
-	keys := map[string]bool{}
+	byKey := map[recordKey][]dnszone.Record{}
 	for _, g := range got {
-		keys[matchKey(g)] = true
+		k := matchKey(g)
+		byKey[k] = append(byKey[k], g)
 	}
 
 	var d ZoneDiff
 	for _, w := range want {
-		if !keys[matchKey(w.DNSRecord())] {
+		gs := byKey[matchKey(w.DNSRecord())]
+		if len(gs) == 0 {
 			d.Missing = append(d.Missing, w)
+			continue
+		}
+
+		sameTTL := func(g dnszone.Record) bool { return g.TTL == *w.TTL }
+		if w.TTL != nil && !slices.ContainsFunc(gs, sameTTL) {
+			d.TTL = append(d.TTL, TTLMismatch{Got: gs[0], Want: w})
 		}
 	}
 
 	return d
 }
 
-// SPFTerms returns the terms after v=spf1 of the single SPF record at name,
-// sorted. found is false when there is no SPF record at name. It returns an
-// error when there are two or more.
+// SPFTerms returns the set of terms after v=spf1 of the single SPF record at
+// name, sorted and without repeats. found is false when there is no SPF
+// record at name. It returns an error when there are two or more.
 func SPFTerms(got []dnszone.Record, name string) (terms []string, found bool, err error) {
 	owner := canonicalName(name)
 
@@ -157,19 +178,34 @@ func SPFTerms(got []dnszone.Record, name string) (terms []string, found bool, er
 	case 0:
 		return nil, false, nil
 	case 1:
-		terms = strings.Fields(spf[0])[1:]
-		slices.Sort(terms)
-		return terms, true, nil
+		return termSet(strings.Fields(spf[0])[1:]), true, nil
 	default:
 		return nil, true, fmt.Errorf("%d SPF records at %s: %q", len(spf), name, spf)
 	}
 }
 
-// matchKey returns a string that is equal for two records exactly when the
-// comparison rules count them as the same record.
-func matchKey(r dnszone.Record) string {
+// termSet returns terms sorted and without repeats, as a set compares.
+func termSet(terms []string) []string {
+	terms = slices.Clone(terms)
+	slices.Sort(terms)
+
+	return slices.Compact(terms)
+}
+
+// recordKey is equal for two records exactly when the comparison rules count
+// them as the same record.
+type recordKey struct {
+	name string
+	typ  dnszone.Type
+	form string // how data was canonicalised: "spf", "txt" or "text"
+	data string
+}
+
+func matchKey(r dnszone.Record) recordKey {
 	typ := dnszone.Type(strings.ToUpper(string(r.Type)))
-	return canonicalName(r.Name) + "\x00" + string(typ) + "\x00" + canonicalData(typ, r.Data)
+	form, data := canonicalData(typ, r.Data)
+
+	return recordKey{name: canonicalName(r.Name), typ: typ, form: form, data: data}
 }
 
 // canonicalName is CanonicalName, falling back to the lower-cased name when
@@ -182,25 +218,25 @@ func canonicalName(name string) string {
 	return strings.ToLower(strings.TrimSuffix(name, ".")) + "."
 }
 
-// canonicalData applies the RDATA rules of the suite README. RDATA that does
-// not parse for its type is compared as text with white space collapsed.
-func canonicalData(typ dnszone.Type, data string) string {
+// canonicalData applies the RDATA rules of the suite README and says which
+// form the result is in. RDATA that does not parse for its type is compared
+// as text with white space collapsed.
+func canonicalData(typ dnszone.Type, data string) (form, canonical string) {
 	fields := strings.Fields(data)
-	text := strings.Join(fields, " ")
 
 	switch typ {
 	case dnszone.TypeA, dnszone.TypeAAAA:
 		if ip, err := netip.ParseAddr(data); err == nil && ip.Is4() == (typ == dnszone.TypeA) {
-			return ip.String()
+			return "text", ip.String()
 		}
 	case dnszone.TypeCNAME, dnszone.TypeNS, dnszone.TypeAPEXCNAME:
 		if len(fields) == 1 {
-			return target(fields[0])
+			return "text", target(fields[0])
 		}
 	case dnszone.TypeMX:
 		if len(fields) == 2 {
 			if prio, ok := number(fields[0]); ok {
-				return prio + " " + target(fields[1])
+				return "text", prio + " " + target(fields[1])
 			}
 		}
 	case dnszone.TypeSRV:
@@ -209,21 +245,31 @@ func canonicalData(typ dnszone.Type, data string) string {
 			w, ok2 := number(fields[1])
 			port, ok3 := number(fields[2])
 			if ok1 && ok2 && ok3 {
-				return p + " " + w + " " + port + " " + target(fields[3])
+				return "text", p + " " + w + " " + port + " " + target(fields[3])
 			}
 		}
 	case dnszone.TypeTXT:
 		if s, err := dnszone.TXTText(data); err == nil {
 			if isSPF(s) {
-				terms := strings.Fields(s)[1:]
-				slices.Sort(terms)
-				return "spf\x00" + strings.Join(terms, "\x00")
+				return "spf", quoteAll(termSet(strings.Fields(s)[1:]))
 			}
-			return "txt\x00" + s
+
+			return "txt", s
 		}
 	}
 
-	return text
+	return "text", strings.Join(fields, " ")
+}
+
+// quoteAll joins strings as Go-quoted strings, so that no two different
+// lists give the same result.
+func quoteAll(strs []string) string {
+	var b strings.Builder
+	for _, s := range strs {
+		b.WriteString(strconv.Quote(s))
+	}
+
+	return b.String()
 }
 
 func target(name string) string {
