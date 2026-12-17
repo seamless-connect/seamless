@@ -1,13 +1,63 @@
-# Seamless Connect CLI
+# Seamless Connect
 
 **Open Infrastructure for Domain Operations and Agent Bootstrapping**
 
-Seamless Connect is an open-source, cross-provider developer CLI for discrete, authorized domain operations and agent bootstrapping. It is maintained as a core Internet utility under nonprofit administration.
+Open-source Go libraries, CLI and hosted services for
+[Domain Connect](https://www.domainconnect.org/): apply a service provider's
+DNS template to any zone, at providers with or without native Domain Connect
+support.
 
-The CLI is the primary developer interface for requesting discrete, authorized operations across providers. This repository is currently a scaffold; it does not yet contain a runnable CLI or implemented provider integrations.
+See the [use cases and protocols](https://seamlessconnect.org/use-cases/)
+and the [canonical project description](https://github.com/seamless-connect/.github/blob/main/PROJECT-DESCRIPTION.md).
 
-Early industry participation includes Name.com (Identity Digital), Cloudflare, and DigiCert.
+> Status: early development. Packages and APIs change without notice until
+> the first tagged release.
 
-The initial focus is DNS configuration through Domain Connect. DNSSEC, Primary / Secondary DNS, Domain Registration, and Agent Bootstrapping describe planned or developing workflows; availability depends on the operation and participating provider integrations. Industry participation does not imply implemented integrations.
+```sh
+go get go.seamlessconnect.org/seamless
+```
 
-[Use Cases & Protocols](https://seamlessconnect.org/use-cases/) · [Canonical project description](https://github.com/seamless-connect/.github/blob/main/PROJECT-DESCRIPTION.md)
+## Layout
+
+| Package | What it does | State |
+| --- | --- | --- |
+| [`dc/signature`](dc/signature) | Signs and verifies apply requests; reads signing keys from DNS | Passes its compliance cases |
+| `dc/template` | Template model and validation | Planned |
+| `dc/apply` | Applies a template to a zone | Planned |
+| `dc/discovery` | Finds a domain's DNS provider and its Domain Connect endpoint | Planned |
+| `provider/...` | Drivers for DNS provider APIs | Planned |
+| `cmd/seamless` | CLI and MCP server | Planned |
+| `cmd/seamlessd` | Hosted Domain Connect endpoint and template API | Planned |
+
+The `dc/...` packages implement Domain Connect itself and import no web
+framework, so other projects can use them directly.
+
+## Compliance suite
+
+The Domain Connect behaviour is tested against the implementation-agnostic
+compliance suite from
+[DomainConnectApplyZone](https://github.com/Domain-Connect/DomainConnectApplyZone),
+vendored in [`internal/compliance/suite`](internal/compliance/suite) (MIT).
+[`SOURCE`](internal/compliance/suite/SOURCE) names the upstream commit. To
+update it:
+
+```sh
+make compliance-sync REF=master   # or a tag, commit or refs/pull/<n>/head
+```
+
+## Development
+
+Go 1.26 or newer.
+
+```sh
+make test    # tests with the race detector
+make lint    # golangci-lint, same version as CI
+make check   # everything CI runs
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+[Apache-2.0](LICENSE). The vendored compliance suite keeps its own
+[MIT licence](internal/compliance/suite/LICENSE).
