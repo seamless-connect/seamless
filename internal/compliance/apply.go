@@ -98,7 +98,9 @@ type ApplyInput struct {
 }
 
 // ApplyFunc applies a template and returns the zone after it, or an error
-// when the apply is rejected.
+// when the apply is rejected. A rejected apply leaves the zone as it was
+// (suite README, "Expectations"): with an error, an ApplyFunc returns nil or
+// the zone unchanged, and the runners fail a case where it returns another.
 type ApplyFunc func(ctx context.Context, in ApplyInput) ([]dnszone.Record, error)
 
 // suiteIssues lists cases that cannot be run as the suite writes them, with
@@ -124,14 +126,16 @@ type Options struct {
 }
 
 // RunApply runs every apply case selected by opts as a subtest. Problems
-// fail the subtest; warnings are logged.
-func RunApply(t *testing.T, opts Options, apply ApplyFunc) {
+// fail the subtest; warnings are logged. newApply is called once per case,
+// so no state, such as record ownership, is shared between the cases, which
+// run in parallel.
+func RunApply(t *testing.T, opts Options, newApply func() ApplyFunc) {
 	t.Helper()
 
 	for _, c := range Cases[ApplyCase](t, Apply) {
 		t.Run(c.ID, func(t *testing.T) {
 			t.Parallel()
-			report(t, opts, c.Meta, func() caseResult { return runApplyCase(t.Context(), c, apply) })
+			report(t, opts, c.Meta, func() caseResult { return runApplyCase(t.Context(), c, newApply()) })
 		})
 	}
 }
@@ -203,9 +207,15 @@ func runApplyCase(ctx context.Context, c ApplyCase, apply ApplyFunc) caseResult 
 		return caseResult{skip: err.Error()}
 	}
 
+	before := slices.Clone(in.Zone)
 	got, err := apply(ctx, in)
 
-	return caseResult{Result: CheckApply(c.Expect, got, err)}
+	r := CheckApply(c.Expect, got, err)
+	if p := checkRejected(before, got, err); p != "" {
+		r.Problems = append(r.Problems, p)
+	}
+
+	return caseResult{Result: r}
 }
 
 // runSequenceCase applies the steps of the case in order and checks each.
@@ -229,7 +239,12 @@ func runSequenceCase(ctx context.Context, c ApplySequenceCase, apply ApplyFunc) 
 		}
 
 		got, err := apply(ctx, in)
+
 		r := CheckApply(step.Expect, got, err)
+		if p := checkRejected(zone, got, err); p != "" {
+			r.Problems = append(r.Problems, p)
+		}
+
 		for _, p := range r.Problems {
 			res.Problems = append(res.Problems, prefix+p)
 		}
@@ -291,6 +306,26 @@ func CheckApply(exp *Expect, got []dnszone.Record, err error) Result {
 	}
 
 	return r
+}
+
+// checkRejected checks the zone returned with an error: nil, or the zone
+// before the apply with every record and TTL as it was. It returns "" when
+// there is no error.
+func checkRejected(before, got []dnszone.Record, err error) string {
+	if err == nil || got == nil {
+		return ""
+	}
+
+	want := make([]Record, len(before))
+	for i, r := range before {
+		want[i] = Record{Name: r.Name, Type: r.Type, TTL: &r.TTL, RData: r.Data}
+	}
+
+	if d := CompareZone(got, want); !d.OK() || len(d.TTL) > 0 {
+		return "the zone returned with the error is not the zone before the apply:\n" + d.String()
+	}
+
+	return ""
 }
 
 // add records the differences of d as one problem and its TTL mismatches as

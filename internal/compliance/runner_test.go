@@ -220,3 +220,49 @@ func TestUnselected(t *testing.T) {
 		}
 	}
 }
+
+// TestRejectedApplyLeavesZone checks the zone an implementation returns with
+// an error: nil or the zone unchanged passes, anything else fails.
+func TestRejectedApplyLeavesZone(t *testing.T) {
+	t.Parallel()
+
+	var c ApplyCase
+	err := yaml.Unmarshal([]byte(`
+id: rejected
+kind: both
+input:
+  domain: example.com
+  template: {providerId: provider.example, serviceId: test, records: []}
+  zone: [{name: example.com., type: A, ttl: 300, rdata: 192.0.2.1}]
+expect: {outcome: error}
+`), &c)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	changed := func(_ context.Context, in ApplyInput) ([]dnszone.Record, error) {
+		in.Zone[0].Data = "192.0.2.2"
+		return in.Zone, errRejected
+	}
+
+	newTTL := func(_ context.Context, in ApplyInput) ([]dnszone.Record, error) {
+		in.Zone[0].TTL = 600
+		return in.Zone, errRejected
+	}
+
+	unchanged := func(_ context.Context, in ApplyInput) ([]dnszone.Record, error) { return in.Zone, errRejected }
+
+	for name, tt := range map[string]struct {
+		apply ApplyFunc
+		ok    bool
+	}{
+		"nil":       {rejectAll, true},
+		"unchanged": {unchanged, true},
+		"changed":   {changed, false},
+		"new TTL":   {newTTL, false},
+	} {
+		if r := runApplyCase(t.Context(), c, tt.apply); r.OK() != tt.ok {
+			t.Errorf("%s: problems %q, want OK %v", name, r.Problems, tt.ok)
+		}
+	}
+}

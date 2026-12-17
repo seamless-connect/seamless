@@ -72,7 +72,12 @@ func TestParseTXT(t *testing.T) {
 		}
 	}
 
-	for _, bad := range []string{`"open`, `"a\`, `"\12"`, `"\256"`, `a\`} {
+	long := strings.Repeat("a", dnszone.MaxStringLen)
+	if _, err := dnszone.ParseTXT(`"` + long + `"`); err != nil {
+		t.Errorf("ParseTXT of a %d-octet string: %v", len(long), err)
+	}
+
+	for _, bad := range []string{`"open`, `"a\`, `"\12"`, `"\256"`, `a\`, `"` + long + `a"`, long + `\255`} {
 		if got, err := dnszone.ParseTXT(bad); !errors.Is(err, dnszone.ErrMalformedTXT) {
 			t.Errorf("ParseTXT(%q) = %q, %v; want ErrMalformedTXT", bad, got, err)
 		}
@@ -171,6 +176,8 @@ func TestCanonicalName(t *testing.T) {
 		{"Bücher.example.com", "xn--bcher-kva.example.com."},
 		{"xn--bcher-kva.example.com.", "xn--bcher-kva.example.com."},
 		{"_sip._tcp.example.com.", "_sip._tcp.example.com."},
+		{"www.example\u3002com\u3002", "www.example.com."},
+		{"bücher\uff0eexample\uff61com", "xn--bcher-kva.example.com."},
 		{".", "."},
 		{"", "."},
 	}

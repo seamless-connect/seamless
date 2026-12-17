@@ -91,10 +91,24 @@ func Sign(priv *rsa.PrivateKey, data string) (string, error) {
 
 // SignQuery signs a query string and returns it with the sig and key
 // parameters appended, ready to use in an apply URL. key is the label the
-// public key is published under.
+// public key is published under. The query must not be empty and must not
+// hold sig or key already: Verify would reject the result.
 func SignQuery(priv *rsa.PrivateKey, key, query string) (string, error) {
 	if !ValidKeyLabel(key) {
 		return "", fmt.Errorf("%w: %q", ErrInvalidKeyLabel, key)
+	}
+
+	if query == "" {
+		return "", fmt.Errorf("%w: empty query, nothing to sign", ErrMalformedQuery)
+	}
+
+	q, err := SplitQuery(query)
+	if err != nil {
+		return "", err
+	}
+
+	if q.Data != query {
+		return "", fmt.Errorf("%w: query already has a sig or key parameter", ErrMalformedQuery)
 	}
 
 	sig, err := Sign(priv, query)
