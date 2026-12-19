@@ -22,8 +22,9 @@ go get go.seamlessconnect.org/seamless
 | Package | What it does | State |
 | --- | --- | --- |
 | [`dc/signature`](dc/signature) | Signs and verifies apply requests; reads signing keys from DNS | Passes its compliance cases |
-| [`dc/dnszone`](dc/dnszone) | DNS record model: records in presentation format, TXT strings, name canonicalisation | In use |
-| `dc/template` | Template model and validation | Planned |
+| [`dc/dnszone`](dc/dnszone) | DNS record model: records in presentation format, TXT strings, name canonicalisation and validation | In use |
+| [`dc/template`](dc/template) | Template model and validation: properties, records, variables, crit | Passes its compliance cases |
+| [`dc/spf`](dc/spf) | SPF terms and rules, for SPFM template records | In use |
 | `dc/apply` | Applies a template to a zone | Planned |
 | `dc/discovery` | Finds a domain's DNS provider and its Domain Connect endpoint | Planned |
 | `provider/...` | Drivers for DNS provider APIs | Planned |

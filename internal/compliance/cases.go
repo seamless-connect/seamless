@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"strings"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // Meta holds the keys every case may carry.
@@ -12,6 +14,20 @@ type Meta struct {
 	Description string   `yaml:"description"`
 	Kind        string   `yaml:"kind"`
 	Tags        []string `yaml:"tags"`
+}
+
+// ValidateTemplateCase is a validate_template case: a template that must be
+// accepted or rejected.
+type ValidateTemplateCase struct {
+	Meta  `yaml:",inline"`
+	Input struct {
+		// Template is the template; NodeJSON gives it as JSON.
+		Template yaml.Node `yaml:"template"`
+	} `yaml:"input"`
+	Expect struct {
+		// Valid says whether the template must be accepted.
+		Valid bool `yaml:"valid"`
+	} `yaml:"expect"`
 }
 
 // PublicKeyCase is a public_key case: assemble the key material from the TXT

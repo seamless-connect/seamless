@@ -2,7 +2,6 @@ package compliance
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -389,7 +388,7 @@ func unselected(opts Options, m Meta) string {
 // names.
 func caseTemplate(tmpl yaml.Node, ref *TemplateRef, inline []yaml.Node) ([]byte, error) {
 	if !tmpl.IsZero() {
-		return nodeJSON(&tmpl)
+		return NodeJSON(&tmpl)
 	}
 
 	if ref == nil {
@@ -403,20 +402,11 @@ func caseTemplate(tmpl yaml.Node, ref *TemplateRef, inline []yaml.Node) ([]byte,
 		}
 
 		if strings.EqualFold(ids.ProviderID, ref.ProviderID) && strings.EqualFold(ids.ServiceID, ref.ServiceID) {
-			return nodeJSON(&inline[i])
+			return NodeJSON(&inline[i])
 		}
 	}
 
 	return Template(ref.ProviderID, ref.ServiceID)
-}
-
-func nodeJSON(n *yaml.Node) ([]byte, error) {
-	var v any
-	if err := n.Decode(&v); err != nil {
-		return nil, err
-	}
-
-	return json.Marshal(v)
 }
 
 // applyInput builds the input of one apply. It returns an error for a case
