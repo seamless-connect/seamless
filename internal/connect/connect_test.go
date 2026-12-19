@@ -349,13 +349,6 @@ func TestTemplateErrors(t *testing.T) {
 	}
 }
 
-func TestHealth(t *testing.T) {
-	resp := newFixture(t).get(t, "/healthz")
-	if resp.Code != http.StatusOK || resp.Body.String() != "ok\n" {
-		t.Errorf("status %d", resp.Code)
-	}
-}
-
 func TestMethod(t *testing.T) {
 	f := newFixture(t)
 
@@ -445,7 +438,6 @@ func TestLogLines(t *testing.T) {
 			name: "unknown route", target: "/example.com/other",
 			want: []string{`"route":""`, `"status":404`},
 		},
-		{name: "health check", target: "/healthz"},
 	}
 
 	for _, tt := range tests {
@@ -454,8 +446,8 @@ func TestLogLines(t *testing.T) {
 			f.get(t, tt.target, tt.header...)
 
 			log := f.log.String()
-			if lines := strings.Count(log, "\n"); lines != min(len(tt.want), 1) {
-				t.Fatalf("%d log lines, want %d:\n%s", lines, min(len(tt.want), 1), log)
+			if lines := strings.Count(log, "\n"); lines != 1 {
+				t.Fatalf("%d log lines, want 1:\n%s", lines, log)
 			}
 
 			for _, w := range tt.want {

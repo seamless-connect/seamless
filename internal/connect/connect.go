@@ -85,16 +85,9 @@ func New(cfg Config) (http.Handler, error) {
 	mux.HandleFunc("GET /v2/{domain}/settings", s.settings)
 	mux.HandleFunc("GET /api/{domain}"+template, s.template)
 	mux.HandleFunc("GET /sync"+template+"/apply", s.apply)
-	mux.HandleFunc(healthRoute, func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte("ok\n"))
-	})
 
 	return s.logRequests(mux), nil
 }
-
-// healthRoute is the route of the health check.
-const healthRoute = "GET /healthz"
 
 // HTTPClient returns the client for Config.Discovery: one from
 // [discovery.NewHTTPClient] that sends [UserAgent].

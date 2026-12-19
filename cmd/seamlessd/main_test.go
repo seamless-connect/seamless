@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"go.seamlessconnect.org/seamless/internal/connect"
@@ -11,16 +15,65 @@ import (
 func TestRunConfig(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 
-	t.Setenv("SEAMLESS_BASE_URL", "")
+	t.Setenv("SEAMLESS_CONNECT_URL", "")
 
-	for _, args := range [][]string{nil, {"-base-url", "http://connect.example.org"}} {
-		if err := run(log, args); !errors.Is(err, connect.ErrConfig) {
-			t.Errorf("run(%q) = %v, want ErrConfig", args, err)
-		}
+	if err := run(log, nil); !errors.Is(err, errNoService) {
+		t.Errorf("run without a service = %v, want errNoService", err)
+	}
+
+	if err := run(log, []string{"-connect-url", "http://connect.example.org"}); !errors.Is(err, connect.ErrConfig) {
+		t.Errorf("run with an http URL = %v, want ErrConfig", err)
 	}
 
 	if err := run(log, []string{"-unknown"}); err == nil {
 		t.Error("run accepted an unknown flag")
+	}
+}
+
+// TestHandler checks that requests reach the service on their host, and
+// that health checks answer on any host.
+func TestHandler(t *testing.T) {
+	var buf bytes.Buffer
+
+	h, err := newHandler(slog.New(slog.NewJSONHandler(&buf, nil)), "https://Connect.example.org/")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name, method, host, target string
+		status                     int
+		body, log                  string
+	}{
+		// The loop guard answers without a lookup.
+		{"service", "GET", "connect.example.org", "/v2/example.com/settings", 404, "", `"route":"GET /v2/{domain}/settings"`},
+		{"service with port", "GET", "connect.example.org:8080", "/v2/example.com/settings", 404, "", `"route":"GET /v2/{domain}/settings"`},
+		{"unknown host", "GET", "other.example.org", "/v2/example.com/settings", 404, "", `"host":"other.example.org"`},
+		{"health on service", "GET", "connect.example.org", "/healthz", 200, "ok\n", ""},
+		{"health on address", "GET", "192.0.2.1:8080", "/healthz", 200, "ok\n", ""},
+		{"health head", "HEAD", "192.0.2.1", "/healthz", 200, "", ""},
+		{"health post", "POST", "connect.example.org", "/healthz", 404, "", `"route":""`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			buf.Reset()
+
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, tt.target, http.NoBody)
+			req.Host = tt.host
+			req.Header.Set("User-Agent", connect.UserAgent)
+
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			if rec.Code != tt.status || (tt.body != "" && rec.Body.String() != tt.body) {
+				t.Errorf("status %d, body %q", rec.Code, rec.Body)
+			}
+
+			if log := buf.String(); (tt.log == "") != (log == "") || !strings.Contains(log, tt.log) {
+				t.Errorf("log %q, want %s", log, tt.log)
+			}
+		})
 	}
 }
 

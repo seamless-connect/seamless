@@ -24,8 +24,7 @@ func note(r *http.Request, attrs ...slog.Attr) {
 
 // logRequests logs one line per request: the route pattern, the status, the
 // duration and what the handler noted. The path and the query string are
-// not logged: they hold the domain. Health checks are logged at debug
-// level.
+// not logged: they hold the domain.
 func (s *server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -36,17 +35,12 @@ func (s *server) logRequests(next http.Handler) http.Handler {
 
 		next.ServeHTTP(rec, req)
 
-		level := slog.LevelInfo
-		if req.Pattern == healthRoute {
-			level = slog.LevelDebug
-		}
-
 		attrs := append([]slog.Attr{
 			slog.String("route", req.Pattern),
 			slog.Int("status", rec.status),
 			slog.Int64("durationMs", time.Since(start).Milliseconds()),
 		}, line.attrs...)
-		s.log.LogAttrs(ctx, level, "request", attrs...)
+		s.log.LogAttrs(ctx, slog.LevelInfo, "request", attrs...)
 	})
 }
 
