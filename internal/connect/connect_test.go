@@ -198,7 +198,7 @@ func TestSettings(t *testing.T) {
 		"providerName":        "Example DNS",
 		"providerDisplayName": "Example DNS Brand",
 		"urlSyncUX":           base + "/sync",
-		"urlAPI":              base + "/api/example.com",
+		"urlAPI":              "https://api.example.net/dc",
 		"nameServers":         []any{"ns1.example.net", "ns2.example.net"},
 		"urlControlPanel":     "https://panel.example.net/?domain=%domain%",
 		"width":               float64(750),
@@ -212,7 +212,8 @@ func TestSettings(t *testing.T) {
 func TestSettingsWithoutSyncFlow(t *testing.T) {
 	f := newFixture(t)
 	f.provider.replies[nativeSettings] = reply{200, `{"providerId": "dns.example.net", "providerName": "Example DNS",
-		"urlAPI": "https://api.example.net/dc", "crit": ["urlAPI"], "vnd.example.note": "x"}`}
+		"urlAPI": "https://api.example.net/dc", "crit": ["urlAPI"], "vnd.example.note": "x",
+		"urlAsyncUX": "https://connect.example.net/async"}`}
 
 	var got map[string]any
 	if err := json.Unmarshal(f.get(t, "/v2/example.com/settings").Body.Bytes(), &got); err != nil {
@@ -222,7 +223,8 @@ func TestSettingsWithoutSyncFlow(t *testing.T) {
 	want := map[string]any{
 		"providerId":       "dns.example.net",
 		"providerName":     "Example DNS",
-		"urlAPI":           base + "/api/example.com",
+		"urlAPI":           "https://api.example.net/dc",
+		"urlAsyncUX":       "https://connect.example.net/async",
 		"crit":             []any{"urlAPI"},
 		"vnd.example.note": "x",
 	}
@@ -242,8 +244,8 @@ func TestSettingsULabel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got["urlAPI"] != base+"/api/xn--bcher-kva.example" {
-		t.Errorf("urlAPI = %v", got["urlAPI"])
+	if got["providerId"] != "dns.example.net" {
+		t.Errorf("settings = %v", got)
 	}
 }
 
@@ -278,74 +280,11 @@ func TestSettingsErrors(t *testing.T) {
 // TestLoop checks that a request from a Seamless Connect service, made
 // because a domain's record points at Seamless itself, ends at once.
 func TestLoop(t *testing.T) {
-	for _, target := range []string{
-		"/v2/example.com/settings",
-		"/api/example.com/v2/domainTemplates/providers/service.example/services/web",
-	} {
-		f := newFixture(t)
+	f := newFixture(t)
 
-		resp := f.get(t, target, "User-Agent", connect.UserAgent)
-		if resp.Code != http.StatusNotFound || f.resolver.lookups != 0 {
-			t.Errorf("%s: status %d after %d lookups, want 404 and none", target, resp.Code, f.resolver.lookups)
-		}
-	}
-}
-
-func TestTemplate(t *testing.T) {
-	const target = "/api/example.com/v2/domainTemplates/providers/service.example/services/web"
-
-	tests := []struct {
-		name  string
-		reply *reply // the native answer; nil: unreachable
-		want  int
-	}{
-		{"supported", &reply{200, `{"version": 2}`}, http.StatusOK},
-		{"not supported", &reply{404, ""}, http.StatusNotFound},
-		{"provider failure", &reply{500, ""}, http.StatusBadGateway},
-		{"unreachable", nil, http.StatusBadGateway},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newFixture(t)
-
-			delete(f.provider.replies, nativeTemplate)
-			if tt.reply != nil {
-				f.provider.replies[nativeTemplate] = *tt.reply
-			}
-
-			resp := f.get(t, target)
-			if resp.Code != tt.want {
-				t.Errorf("status %d, want %d", resp.Code, tt.want)
-			}
-
-			if b := resp.Body.String(); tt.want == http.StatusOK && b != "" {
-				t.Errorf("body %q, want none", b)
-			}
-
-			if last := f.provider.asked[len(f.provider.asked)-1]; last != nativeTemplate {
-				t.Errorf("asked %q, want %q", last, nativeTemplate)
-			}
-		})
-	}
-}
-
-func TestTemplateErrors(t *testing.T) {
-	tests := []struct {
-		name   string
-		target string
-		want   int
-	}{
-		{"no record", "/api/example.net/v2/domainTemplates/providers/service.example/services/web", http.StatusNotFound},
-		{"invalid id", "/api/example.com/v2/domainTemplates/providers/service.example/services/w%20b", http.StatusBadRequest},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if resp := newFixture(t).get(t, tt.target); resp.Code != tt.want {
-				t.Errorf("status %d, want %d", resp.Code, tt.want)
-			}
-		})
+	resp := f.get(t, "/v2/example.com/settings", "User-Agent", connect.UserAgent)
+	if resp.Code != http.StatusNotFound || f.resolver.lookups != 0 {
+		t.Errorf("status %d after %d lookups, want 404 and none", resp.Code, f.resolver.lookups)
 	}
 }
 
@@ -366,7 +305,6 @@ func TestMethod(t *testing.T) {
 func TestBounded(t *testing.T) {
 	for _, target := range []string{
 		"/v2/example.net/settings",
-		"/api/example.net/v2/domainTemplates/providers/service.example/services/web",
 		applyPath + "?domain=example.net",
 	} {
 		f := newFixture(t)
@@ -431,8 +369,8 @@ func TestLogLines(t *testing.T) {
 			want: []string{`"status":200`, `"dnsProvider":"dns.example.net"`},
 		},
 		{
-			name: "template", target: "/api/example.com/v2/domainTemplates/providers/service.example/services/web",
-			want: []string{`"status":200`, `"dnsProvider":"dns.example.net"`, `"supported":true`, `"serviceId":"web"`},
+			name: "apply", target: applyPath + "?domain=example.com",
+			want: []string{`"status":302`, `"outcome":"handed off"`, `"serviceId":"web"`},
 		},
 		{
 			name: "unknown route", target: "/example.com/other",

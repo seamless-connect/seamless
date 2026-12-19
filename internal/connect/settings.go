@@ -8,9 +8,11 @@ import (
 )
 
 // settings answers the settings end-point (draft-05 Section 7.2) with the
-// settings of the domain's own provider. Its urlSyncUX and urlAPI point
-// here, so applies and template queries come through this service; every
-// other property, vendor properties included, is passed on as received.
+// settings of the domain's own provider. Only urlSyncUX points here, so
+// that applies come through this service. Every other property is passed
+// on as received: urlAPI, so Service Providers ask the provider itself
+// whether it supports a template, urlAsyncUX, so the asynchronous flow
+// goes to the provider without this service, and vendor properties.
 func (s *server) settings(w http.ResponseWriter, r *http.Request) {
 	if fromSeamless(r) {
 		note(r, slog.String("outcome", "loop"))
@@ -39,7 +41,7 @@ func (s *server) settings(w http.ResponseWriter, r *http.Request) {
 
 	out["providerId"] = p.ProviderID
 	out["providerName"] = p.ProviderName
-	out["urlAPI"] = s.base + "/api/" + p.Domain
+	out["urlAPI"] = p.URLAPI
 
 	if p.ProviderDisplayName != "" {
 		out["providerDisplayName"] = p.ProviderDisplayName
