@@ -1,0 +1,37 @@
+# The load balancer: TLS ends here, and seamlessd gets plain HTTP with the
+# Host header the client sent, which it routes on.
+apiVersion: networking.datumapis.com/v1alpha
+kind: HTTPProxy
+metadata:
+  name: seamlessd
+spec:
+  hostnames:
+    - connect.staging.seamlessconnect.org
+  rules:
+    # Plain HTTP is redirected to HTTPS. The edge sets x-forwarded-proto.
+    - name: https-redirect
+      matches:
+        - path:
+            type: PathPrefix
+            value: /
+          headers:
+            - name: x-forwarded-proto
+              type: Exact
+              value: http
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+    - name: seamlessd
+      filters:
+        # Datum's edge adds no security headers of its own.
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - name: Strict-Transport-Security
+                value: max-age=31536000
+      backends:
+        - networkService:
+            name: seamlessd
+            port: http

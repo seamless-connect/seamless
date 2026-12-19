@@ -1,0 +1,8 @@
+# Our domain, verified by a TXT record, so that the load balancer may serve
+# its host names.
+apiVersion: networking.datumapis.com/v1alpha
+kind: Domain
+metadata:
+  name: seamlessconnect-org
+spec:
+  domainName: seamlessconnect.org

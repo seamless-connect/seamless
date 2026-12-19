@@ -1,0 +1,14 @@
+# Every instance of the seamlessd workload, on its HTTP port.
+apiVersion: networking.datumapis.com/v1alpha
+kind: NetworkService
+metadata:
+  name: seamlessd
+spec:
+  networkInterfaces:
+    selector:
+      matchLabels:
+        compute.datumapis.com/workload-name: seamlessd
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
