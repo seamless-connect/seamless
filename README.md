@@ -26,7 +26,7 @@ go get go.seamlessconnect.org/seamless
 | [`dc/template`](dc/template) | Template model and validation: properties, records, variables, crit | Passes its compliance cases |
 | [`dc/spf`](dc/spf) | SPF terms, rules and the term-level merge of SPFM template records | In use |
 | [`dc/apply`](dc/apply) | Applies a template to a zone: variables, checks, conflict rules, record sharing, TTLs, SPF merging, redirects, signed requests | Passes its compliance cases that need no record ownership |
-| `dc/discovery` | Finds a domain's DNS provider and its Domain Connect endpoint | Planned |
+| [`dc/discovery`](dc/discovery) | Finds a domain's DNS provider and its Domain Connect settings; asks whether it supports a template | In use |
 | `provider/...` | Drivers for DNS provider APIs | Planned |
 | `cmd/seamless` | CLI and MCP server | Planned |
 | `cmd/seamlessd` | Hosted Domain Connect endpoint and template API | Planned |
