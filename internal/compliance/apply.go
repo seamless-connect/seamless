@@ -122,6 +122,9 @@ type Options struct {
 	// SkipTags skips the cases with any of these tags, for features the
 	// implementation does not support.
 	SkipTags []string
+	// Skip skips cases by id, for a deliberate difference from the suite.
+	// The value is the reason, reported with the skip.
+	Skip map[string]string
 }
 
 // RunApply runs every apply case selected by opts as a subtest. Problems
@@ -363,6 +366,10 @@ func checkSPF(got []dnszone.Record, name string, want *[]string) string {
 func unselected(opts Options, m Meta) string {
 	if reason, ok := suiteIssues[m.ID]; ok {
 		return "suite issue: " + reason
+	}
+
+	if reason, ok := opts.Skip[m.ID]; ok {
+		return reason
 	}
 
 	want := KindNonTracking

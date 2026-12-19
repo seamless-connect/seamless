@@ -19,6 +19,8 @@ var replaces = map[dnszone.Type][]dnszone.Type{
 	dnszone.TypeMX:        {dnszone.TypeMX, dnszone.TypeCNAME},
 	dnszone.TypeCNAME:     {dnszone.TypeA, dnszone.TypeAAAA, dnszone.TypeCNAME, dnszone.TypeMX, dnszone.TypeTXT, dnszone.TypeREDIR301, dnszone.TypeREDIR302},
 	dnszone.TypeAPEXCNAME: {dnszone.TypeA, dnszone.TypeAAAA, dnszone.TypeCNAME, dnszone.TypeMX, dnszone.TypeTXT, dnszone.TypeREDIR301, dnszone.TypeREDIR302},
+	dnszone.TypeREDIR301:  {dnszone.TypeA, dnszone.TypeAAAA, dnszone.TypeCNAME, dnszone.TypeREDIR301, dnszone.TypeREDIR302},
+	dnszone.TypeREDIR302:  {dnszone.TypeA, dnszone.TypeAAAA, dnszone.TypeCNAME, dnszone.TypeREDIR301, dnszone.TypeREDIR302},
 }
 
 // coexists reports whether typ may share an owner name with a CNAME: the
