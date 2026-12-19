@@ -42,8 +42,7 @@ var (
 	// name, or an NS record and a record at or below its name.
 	ErrConflict = errors.New("apply: template records conflict")
 	// ErrUnsupported is returned for a template that needs a feature this
-	// package does not implement yet: SPFM records, redirects and
-	// signatures.
+	// package does not implement yet: redirects and signatures.
 	ErrUnsupported = errors.New("apply: unsupported")
 )
 
@@ -112,6 +111,8 @@ type applier struct {
 	groups []string
 	zone   []*record
 	added  []*record
+	// spf holds, by owner name, the SPF records of SPFM template records.
+	spf map[string]*spfRecord
 }
 
 // newApplier checks the template and the request, and returns the applier
@@ -141,6 +142,7 @@ func newApplier(t *template.Template, zone []dnszone.Record, req Request) (*appl
 	a := &applier{
 		resolver: resolver{domain: domain, host: host, params: req.Params},
 		apex:     canonical(domain),
+		spf:      make(map[string]*spfRecord),
 	}
 
 	for _, id := range req.GroupIDs {
@@ -177,8 +179,10 @@ func (a *applier) add(tr template.Record) error {
 	)
 
 	switch tr.Type {
-	case template.TypeSPFM, dnszone.TypeREDIR301, dnszone.TypeREDIR302:
+	case dnszone.TypeREDIR301, dnszone.TypeREDIR302:
 		return fmt.Errorf("%w: %s records", ErrUnsupported, tr.Type)
+	case template.TypeSPFM:
+		return a.spfm(tr)
 	case dnszone.TypeSRV:
 		n, err = a.srv(tr)
 	default:
@@ -225,12 +229,19 @@ type rrset struct {
 // reconcileTTLs gives the records of each RRset the apply adds to one TTL
 // (draft-05 Section 10.2): the lowest TTL of the zone records the RRset
 // keeps, or else the lowest TTL of the new records. Zone records keep
-// their TTL.
+// their TTL, and so do SPF records merged from one.
 func (a *applier) reconcileTTLs() {
 	existing := make(map[rrset]uint32)
 	for _, z := range a.zone {
 		if !z.deleted && !z.Type.Redirect() {
 			lowest(existing, rrset{z.Type, z.owner}, z.TTL)
+		}
+	}
+
+	// A record that kept the TTL of a zone record counts as one.
+	for _, n := range a.added {
+		if n.kept {
+			lowest(existing, rrset{n.Type, n.owner}, n.TTL)
 		}
 	}
 
@@ -244,6 +255,10 @@ func (a *applier) reconcileTTLs() {
 
 	for _, n := range a.added {
 		k := rrset{n.Type, n.owner}
+		if n.kept {
+			continue
+		}
+
 		if ttl, ok := existing[k]; ok {
 			n.TTL = ttl
 		} else if ttl, ok := added[k]; ok {

@@ -105,6 +105,59 @@ func TestTemplateSameAddress(t *testing.T) {
 	}
 }
 
+// TestTemplateSPF checks the records an SPF merge adds and deletes.
+func TestTemplateSPF(t *testing.T) {
+	tmpl := parse(t,
+		`{"type": "SPFM", "host": "@", "spfRules": "include:b.example.net", "ttl": 600}`,
+		`{"type": "SPFM", "host": "@", "spfRules": "+include:A.example.net ?mx"}`,
+		`{"type": "SPFM", "host": "mail", "spfRules": "a"}`,
+	)
+	zone := []dnszone.Record{
+		rr("example.com.", dnszone.TypeTXT, 3600, `"v=spf1 include:a.example.net ~mx ~all"`),
+		rr("example.com.", dnszone.TypeTXT, 300, `"other"`),
+	}
+
+	res, err := apply.Template(tmpl, zone, apply.Request{Domain: "example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The rules of both SPFM records at the apex are merged once, and the
+	// merged record keeps the TTL of the one it replaces. A new SPF record
+	// gets the default TTL.
+	want := map[string][]string{
+		"added": {
+			`example.com. 3600 TXT "v=spf1 include:b.example.net include:a.example.net ?mx ~all"`,
+			`mail.example.com. 6000 TXT "v=spf1 a ~all"`,
+		},
+		"deleted": {`example.com. 3600 TXT "v=spf1 include:a.example.net ~mx ~all"`},
+	}
+
+	got := map[string][]string{"added": sorted(res.Added), "deleted": sorted(res.Deleted)}
+	for _, k := range []string{"added", "deleted"} {
+		if !slices.Equal(got[k], want[k]) {
+			t.Errorf("%s = %q, want %q", k, got[k], want[k])
+		}
+	}
+}
+
+func TestTemplateSPFErrors(t *testing.T) {
+	tmpl := parse(t, `{"type": "SPFM", "host": "@", "spfRules": "include:b.example.net"}`)
+
+	for name, zone := range map[string][]dnszone.Record{
+		"two SPF records": {
+			rr("example.com.", dnszone.TypeTXT, 300, `"v=spf1 a ~all"`),
+			rr("example.com.", dnszone.TypeTXT, 300, `"v=spf1 mx ~all"`),
+		},
+		"redirect=":    {rr("example.com.", dnszone.TypeTXT, 300, `"v=spf1 redirect=_spf.example.net"`)},
+		"invalid term": {rr("example.com.", dnszone.TypeTXT, 300, `"v=spf1 a:%{z}.example.net ~all"`)},
+	} {
+		if _, err := apply.Template(tmpl, zone, apply.Request{Domain: "example.com"}); !errors.Is(err, apply.ErrInvalidData) {
+			t.Errorf("%s: err = %v, want %v", name, err, apply.ErrInvalidData)
+		}
+	}
+}
+
 // TestTemplateApexNS checks that NS records at the apex are not taken for
 // a delegation of the names below it, which the suite does not cover.
 func TestTemplateApexNS(t *testing.T) {
@@ -246,8 +299,8 @@ func TestTemplateErrors(t *testing.T) {
 			want: apply.ErrInvalidData,
 		},
 		{
-			name: "SPFM",
-			tmpl: parse(t, `{"type": "SPFM", "host": "@", "spfRules": "include:spf.example.net"}`),
+			name: "redirect",
+			tmpl: parse(t, `{"type": "REDIR301", "host": "@", "target": "https://www.example.com/"}`),
 			req:  apply.Request{Domain: "example.com"},
 			want: apply.ErrUnsupported,
 		},
