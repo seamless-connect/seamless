@@ -1,0 +1,8 @@
+# The private IPv6 network the instances attach to.
+apiVersion: networking.datumapis.com/v1alpha
+kind: Network
+metadata:
+  name: default
+spec:
+  ipam:
+    mode: Auto

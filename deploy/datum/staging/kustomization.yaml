@@ -1,0 +1,19 @@
+# Seamless Connect staging on Datum Cloud, project Seamless Connect
+# (org-hstbm/project-twczf). Apply with:
+#
+#	datumctl apply -k deploy/datum/staging
+#
+# To roll out another build, set newTag to its image tag (sha-<commit>).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - domain.yaml
+  - network.yaml
+  - workload.yaml
+  - networkservice.yaml
+  - httpproxy.yaml
+
+images:
+  - name: ghcr.io/seamless-connect/seamlessd
+    newTag: main

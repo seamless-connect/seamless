@@ -29,7 +29,7 @@ go get go.seamlessconnect.org/seamless
 | [`dc/discovery`](dc/discovery) | Finds a domain's DNS provider and its Domain Connect settings; asks whether it supports a template | In use |
 | `provider/...` | Drivers for DNS provider APIs | Planned |
 | `cmd/seamless` | CLI and MCP server | Planned |
-| [`cmd/seamlessd`](cmd/seamlessd) | Hosted Domain Connect endpoint: for now a hand-off proxy to each domain's own Domain Connect provider | Built, not deployed yet |
+| [`cmd/seamlessd`](cmd/seamlessd) | Hosted Domain Connect endpoint: for now a hand-off proxy to each domain's own Domain Connect provider. Image `ghcr.io/seamless-connect/seamlessd`; deployment in [`deploy/datum`](deploy/datum) | Built, staging on Datum next |
 
 The `dc/...` packages implement Domain Connect itself and import no web
 framework, so other projects can use them directly.

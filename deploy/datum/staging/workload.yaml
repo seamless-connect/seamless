@@ -1,0 +1,35 @@
+# seamlessd: one small instance for the staging trial. Compute offers this
+# project us-central-1, us-east-1 and us-west-1 only.
+apiVersion: compute.datumapis.com/v1alpha
+kind: Workload
+metadata:
+  name: seamlessd
+spec:
+  template:
+    spec:
+      runtime:
+        class: general-purpose
+        resources:
+          instanceType: datumcloud-d1-micro-1
+        sandbox:
+          containers:
+            - name: seamlessd
+              image: ghcr.io/seamless-connect/seamlessd
+              env:
+                - name: SEAMLESS_CONNECT_URL
+                  value: https://connect.staging.seamlessconnect.org
+                # Instances have IPv6 addresses only.
+                - name: SEAMLESS_ADDR
+                  value: "[::]:8080"
+              ports:
+                - name: http
+                  port: 8080
+      networkInterfaces:
+        - network:
+            name: default
+  placements:
+    - name: us-east
+      locations:
+        - name: us-east-1
+      scaleSettings:
+        minReplicas: 1
