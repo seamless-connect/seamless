@@ -113,3 +113,27 @@ func TestIDNA2008Context(t *testing.T) {
 		}
 	}
 }
+
+// TestIDNA2008Exceptions checks code points whose IDNA2008 property is not
+// what their general category suggests (RFC 5892 Section 2), with the
+// results of the reference.
+func TestIDNA2008Exceptions(t *testing.T) {
+	t.Parallel()
+
+	for label, want := range map[string]bool{
+		"\u0628\u0640\u0628": false, // ARABIC TATWEEL: Lm, DISALLOWED by exception
+		"x\u07fay":           false, // NKO LAJANYALAN: Lm, DISALLOWED by exception
+		"\u3031x":            false, // VERTICAL KANA REPEAT MARK: Lm, DISALLOWED by exception
+		"\u00aa":             false, // FEMININE ORDINAL INDICATOR: Lo, but unstable under NFKC
+		"\u00b5x":            false, // MICRO SIGN: Ll, but unstable under NFKC
+		"a\u2603b":           false, // SNOWMAN: So
+		"stra\u00dfe":        true,  // SHARP S: PVALID by exception
+		"\u3007x":            true,  // IDEOGRAPHIC NUMBER ZERO: Nl, PVALID by exception
+		"\u0f0b":             true,  // TIBETAN MARK INTERSYLLABIC TSHEG: Po, PVALID by exception
+		"\u3005x":            true,  // IDEOGRAPHIC ITERATION MARK: Lm
+	} {
+		if got := dnszone.ValidDomainName(label + ".example"); got != want {
+			t.Errorf("ValidDomainName(%+q) = %v, want %v", label+".example", got, want)
+		}
+	}
+}

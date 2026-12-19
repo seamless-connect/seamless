@@ -303,12 +303,18 @@ var idna2008Exceptions = map[rune]bool{
 	0x00B7: true, 0x0375: true, 0x05F3: true, 0x05F4: true, 0x30FB: true, // CONTEXTO
 }
 
-// idna2008Disallowed are the IgnorableBlocks (RFC 5892 Section 2.4) and the
-// Old Hangul Jamo (Section 2.9), DISALLOWED whatever their category.
+// idna2008Disallowed are runes DISALLOWED whatever their category: the
+// exceptions of RFC 5892 Section 2.6, the IgnorableBlocks (Section 2.4) and
+// the Old Hangul Jamo (Section 2.9).
 var idna2008Disallowed = &unicode.RangeTable{
 	R16: []unicode.Range16{
+		{Lo: 0x0640, Hi: 0x0640, Stride: 1}, // ARABIC TATWEEL
+		{Lo: 0x07FA, Hi: 0x07FA, Stride: 1}, // NKO LAJANYALAN
 		{Lo: 0x1100, Hi: 0x11FF, Stride: 1}, // Hangul Jamo
 		{Lo: 0x20D0, Hi: 0x20FF, Stride: 1}, // Combining Diacritical Marks for Symbols
+		{Lo: 0x302E, Hi: 0x302F, Stride: 1}, // HANGUL SINGLE and DOUBLE DOT TONE MARK
+		{Lo: 0x3031, Hi: 0x3035, Stride: 1}, // VERTICAL KANA REPEAT MARKs
+		{Lo: 0x303B, Hi: 0x303B, Stride: 1}, // VERTICAL IDEOGRAPHIC ITERATION MARK
 		{Lo: 0xA960, Hi: 0xA97F, Stride: 1}, // Hangul Jamo Extended-A
 		{Lo: 0xD7B0, Hi: 0xD7FF, Stride: 1}, // Hangul Jamo Extended-B
 	},
