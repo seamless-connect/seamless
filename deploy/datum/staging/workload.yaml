@@ -24,6 +24,15 @@ spec:
               ports:
                 - name: http
                   port: 8080
+              # Datum fills in a default on creation, which a later apply
+              # would remove. seamlessd needs no capabilities at all.
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                seccompProfile:
+                  type: RuntimeDefault
       networkInterfaces:
         - network:
             name: default

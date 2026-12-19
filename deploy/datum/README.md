@@ -53,7 +53,8 @@ To roll out a specific build, set `newTag` in `kustomization.yaml` to its
 - Datum's edge ends a response after about 15 seconds; seamlessd's own
   budget per request is 12.
 - There are no health probes: Datum counts an instance ready once its
-  container runs.
+  container runs. With one instance, a rollout leaves the service
+  answering 503 for about half a minute.
 - The client's address is the last entry of `X-Forwarded-For`; earlier
   entries come from the client.
 - Outbound traffic leaves from addresses shared with other Datum customers.
