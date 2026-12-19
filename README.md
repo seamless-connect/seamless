@@ -25,7 +25,7 @@ go get go.seamlessconnect.org/seamless
 | [`dc/dnszone`](dc/dnszone) | DNS record model: records in presentation format, TXT strings, name canonicalisation and validation | In use |
 | [`dc/template`](dc/template) | Template model and validation: properties, records, variables, crit | Passes its compliance cases |
 | [`dc/spf`](dc/spf) | SPF terms and rules, for SPFM template records | In use |
-| `dc/apply` | Applies a template to a zone | Planned |
+| [`dc/apply`](dc/apply) | Applies a template to a zone: variables, checks, conflict rules, record sharing, TTLs | Passes its compliance cases but SPFM, redirects and signatures |
 | `dc/discovery` | Finds a domain's DNS provider and its Domain Connect endpoint | Planned |
 | `provider/...` | Drivers for DNS provider APIs | Planned |
 | `cmd/seamless` | CLI and MCP server | Planned |
