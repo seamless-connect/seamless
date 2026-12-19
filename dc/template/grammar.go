@@ -3,50 +3,25 @@ package template
 import (
 	"net/url"
 	"strings"
-	"unicode/utf8"
 
 	"go.seamlessconnect.org/seamless/dc/dnszone"
+	"go.seamlessconnect.org/seamless/internal/grammar"
 )
 
 // The grammar of draft-05 Section 3, for the values a template holds.
 
-// validID reports whether v is a dc-id: 1 to 63 letters, digits, "-", "_"
-// and ".". providerId, serviceId and groupId are dc-ids.
+// validID reports whether v is a string and a dc-id.
 func validID(v any) bool {
 	s, ok := v.(string)
-	if !ok || s == "" || len(s) > 63 {
-		return false
-	}
 
-	for i := range len(s) {
-		if c := s[i]; !alnum(c) && c != '-' && c != '_' && c != '.' {
-			return false
-		}
-	}
-
-	return true
+	return ok && grammar.ID(s)
 }
 
-// validPropertyName reports whether v is a dc-template-property or
-// dc-record-field name: letters and digits, or "vnd." followed by
-// dot-separated runs of letters.
+// validPropertyName reports whether v is a string and a property name.
 func validPropertyName(v any) bool {
 	s, ok := v.(string)
-	if !ok || s == "" {
-		return false
-	}
 
-	if rest, vendor := strings.CutPrefix(s, "vnd."); vendor {
-		for label := range strings.SplitSeq(rest, ".") {
-			if label == "" || !allBytes(label, letter) {
-				return false
-			}
-		}
-
-		return true
-	}
-
-	return allBytes(s, alnum)
+	return ok && grammar.PropertyName(s)
 }
 
 // validRecordType reports whether v is a dc-record-type: an upper-case type
@@ -76,32 +51,12 @@ func validRecordType(v any) bool {
 		allBytes(s, func(c byte) bool { return upperOrDigit(c) || c == '-' })
 }
 
-// assignableText reports whether v is a string of min to max Unicode
-// Assignable code points (RFC 9839 Section 4.3): no surrogates or
-// noncharacters, no control characters but TAB, LF and CR, and no DEL.
+// assignableText reports whether v is a string of minLen to maxLen Unicode
+// Assignable code points.
 func assignableText(v any, minLen, maxLen int) bool {
 	s, ok := v.(string)
-	if !ok || !utf8.ValidString(s) {
-		return false
-	}
 
-	n := utf8.RuneCountInString(s)
-	if n < minLen || n > maxLen {
-		return false
-	}
-
-	for _, r := range s {
-		switch {
-		case r < 0x20 && r != '\t' && r != '\n' && r != '\r',
-			r >= 0x7f && r <= 0x9f,
-			r >= 0xd800 && r <= 0xdfff,
-			r >= 0xfdd0 && r <= 0xfdef,
-			r&0xfffe == 0xfffe:
-			return false
-		}
-	}
-
-	return true
+	return ok && grammar.AssignableText(s, minLen, maxLen)
 }
 
 // httpsURL reports whether v is an absolute https URL with a valid host
