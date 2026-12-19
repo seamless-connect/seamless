@@ -507,11 +507,11 @@ func (c recordCheck) checkLiteralValues(present []string) error {
 			return c.fail("pointsTo", "%q is not an %s address", text, map[bool]string{true: "IPv4", false: "IPv6"}[c.typ == dnszone.TypeA])
 		}
 	case dnszone.TypeSRV:
-		if text, ok := c.literal(present, "protocol"); ok && !validSRVProtocol(text) {
+		if text, ok := c.literal(present, "protocol"); ok && !ValidSRVProtocol(text) {
 			return c.fail("protocol", "%q is not _tcp, _udp, _sctp or _dccp", text)
 		}
 
-		if text, ok := c.literal(present, "service"); ok && !validSRVService(text) {
+		if text, ok := c.literal(present, "service"); ok && !ValidSRVService(text) {
 			return c.fail("service", "%q is not a dc-srv-service", text)
 		}
 	case dnszone.TypeTXT:

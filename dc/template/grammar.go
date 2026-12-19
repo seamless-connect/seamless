@@ -193,9 +193,9 @@ func printableASCII(s string) bool {
 	return s != "" && allBytes(s, func(c byte) bool { return c >= 0x20 && c <= 0x7e })
 }
 
-// validSRVProtocol reports whether s is a dc-srv-protocol: "_tcp", "_udp",
+// ValidSRVProtocol reports whether s is a dc-srv-protocol: "_tcp", "_udp",
 // "_sctp" or "_dccp", without regard to case.
-func validSRVProtocol(s string) bool {
+func ValidSRVProtocol(s string) bool {
 	switch strings.ToLower(s) {
 	case "_tcp", "_udp", "_sctp", "_dccp":
 		return true
@@ -204,10 +204,10 @@ func validSRVProtocol(s string) bool {
 	return false
 }
 
-// validSRVService reports whether s is "_" and an RFC 6335 service name: 1
+// ValidSRVService reports whether s is "_" and an RFC 6335 service name: 1
 // to 15 letters, digits and hyphens, at least one letter, no hyphen at
 // either end and no two in a row.
-func validSRVService(s string) bool {
+func ValidSRVService(s string) bool {
 	name, ok := strings.CutPrefix(s, "_")
 	if !ok || name == "" || len(name) > 15 || name[0] == '-' || name[len(name)-1] == '-' ||
 		strings.Contains(name, "--") {
