@@ -12,7 +12,7 @@ import (
 
 // unsupported are the suite tags of features this package does not
 // implement yet.
-var unsupported = []string{"spfm", "redirect", "signature"}
+var unsupported = []string{"redirect", "signature"}
 
 func TestCompliance(t *testing.T) {
 	compliance.RunApply(t, compliance.Options{SkipTags: unsupported}, func() compliance.ApplyFunc {

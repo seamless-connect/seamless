@@ -27,6 +27,9 @@ type record struct {
 
 	// deleted marks a zone record the apply deletes.
 	deleted bool
+	// kept marks a new record with the TTL of the zone record it replaces:
+	// an SPF record merged from one.
+	kept bool
 }
 
 // newRecord returns r with its comparison forms.
