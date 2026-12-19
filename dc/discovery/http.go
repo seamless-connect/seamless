@@ -81,8 +81,13 @@ var nat64 = netip.MustParsePrefix("64:ff9b::/96")
 
 // public reports whether addr is a public unicast address. An IPv4 address
 // mapped into IPv6 is judged as IPv4, and so is one under the well-known
-// NAT64 prefix, which stands for the IPv4 address in its last 32 bits.
+// NAT64 prefix, which stands for the IPv4 address in its last 32 bits. An
+// address with a zone is never public, and prefixes do not match it.
 func public(addr netip.Addr) bool {
+	if addr.Zone() != "" {
+		return false
+	}
+
 	addr = addr.Unmap()
 	if nat64.Contains(addr) {
 		b := addr.As16()
