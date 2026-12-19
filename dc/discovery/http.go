@@ -69,17 +69,26 @@ var internal = []netip.Prefix{
 	netip.MustParsePrefix("192.0.0.0/24"),   // IETF protocol assignments
 	netip.MustParsePrefix("198.18.0.0/15"),  // benchmarking
 	netip.MustParsePrefix("240.0.0.0/4"),    // reserved, and the broadcast address
-	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64, which can reach any IPv4 address
-	netip.MustParsePrefix("64:ff9b:1::/48"), // local-use NAT64
+	netip.MustParsePrefix("64:ff9b:1::/48"), // local-use NAT64, which can reach any IPv4 address
 	netip.MustParsePrefix("2002::/16"),      // 6to4, which can embed any IPv4 address
 	netip.MustParsePrefix("2001::/32"),      // Teredo, likewise
 	netip.MustParsePrefix("100::/64"),       // discard-only
 }
 
+// nat64 is the well-known NAT64 prefix (RFC 6052). Networks with only IPv6
+// reach IPv4-only hosts through it, so it cannot simply be refused.
+var nat64 = netip.MustParsePrefix("64:ff9b::/96")
+
 // public reports whether addr is a public unicast address. An IPv4 address
-// mapped into IPv6 is judged as IPv4.
+// mapped into IPv6 is judged as IPv4, and so is one under the well-known
+// NAT64 prefix, which stands for the IPv4 address in its last 32 bits.
 func public(addr netip.Addr) bool {
 	addr = addr.Unmap()
+	if nat64.Contains(addr) {
+		b := addr.As16()
+		addr = netip.AddrFrom4([4]byte(b[12:]))
+	}
+
 	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
 		return false
 	}

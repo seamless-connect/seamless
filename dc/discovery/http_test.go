@@ -40,7 +40,12 @@ func TestPublic(t *testing.T) {
 		{"::ffff:127.0.0.1", false},
 		{"::ffff:10.0.0.1", false},
 		{"::ffff:100.64.0.1", false},
+		{"64:ff9b::c000:201", true},
 		{"64:ff9b::7f00:1", false},
+		{"64:ff9b::a00:1", false},
+		{"64:ff9b::6440:1", false},
+		{"64:ff9b::ffff:ffff", false},
+		{"64:ff9b::", false},
 		{"64:ff9b:1::1", false},
 		{"2002:7f00:1::1", false},
 		{"2001:0:7f00:1::1", false},
@@ -61,7 +66,7 @@ func TestRefuseInternal(t *testing.T) {
 		}
 	}
 
-	for _, address := range []string{"192.0.2.1:443", "[2001:db8::1]:443"} {
+	for _, address := range []string{"192.0.2.1:443", "[2001:db8::1]:443", "[64:ff9b::c000:201]:443"} {
 		if err := refuseInternal("tcp", address, nil); err != nil {
 			t.Errorf("refuseInternal(%q) = %v, want nil", address, err)
 		}
