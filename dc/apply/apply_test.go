@@ -1,6 +1,7 @@
 package apply_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -19,7 +20,14 @@ func parse(tb testing.TB, records ...string) *template.Template {
 	data := `{"providerId": "provider.example", "providerName": "Provider Example",
 		"serviceId": "test", "serviceName": "Test", "records": [` + strings.Join(records, ",") + `]}`
 
-	tmpl, err := template.Parse([]byte(data), template.Options{})
+	return parseRaw(tb, []byte(data))
+}
+
+// parseRaw returns the template written as JSON in data.
+func parseRaw(tb testing.TB, data []byte) *template.Template {
+	tb.Helper()
+
+	tmpl, err := template.Parse(data, template.Options{})
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -54,7 +62,7 @@ func TestTemplateResult(t *testing.T) {
 		rr("example.com.", dnszone.TypeTXT, 3600, `"v=spf1 -all"`),
 	}
 
-	res, err := apply.Template(tmpl, zone, apply.Request{
+	res, err := apply.Template(t.Context(), tmpl, zone, apply.Request{
 		Domain: "Example.com",
 		Params: map[string]string{"target": "app.example.net"},
 	})
@@ -95,7 +103,7 @@ func TestTemplateSameAddress(t *testing.T) {
 		rr("www.example.com.", dnszone.TypeAAAA, 3600, "2001:db8::2"),
 	}
 
-	res, err := apply.Template(tmpl, zone, apply.Request{Domain: "example.com"})
+	res, err := apply.Template(t.Context(), tmpl, zone, apply.Request{Domain: "example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +125,7 @@ func TestTemplateSPF(t *testing.T) {
 		rr("example.com.", dnszone.TypeTXT, 300, `"other"`),
 	}
 
-	res, err := apply.Template(tmpl, zone, apply.Request{Domain: "example.com"})
+	res, err := apply.Template(t.Context(), tmpl, zone, apply.Request{Domain: "example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +160,7 @@ func TestTemplateSPFErrors(t *testing.T) {
 		"redirect=":    {rr("example.com.", dnszone.TypeTXT, 300, `"v=spf1 redirect=_spf.example.net"`)},
 		"invalid term": {rr("example.com.", dnszone.TypeTXT, 300, `"v=spf1 a:%{z}.example.net ~all"`)},
 	} {
-		if _, err := apply.Template(tmpl, zone, apply.Request{Domain: "example.com"}); !errors.Is(err, apply.ErrInvalidData) {
+		if _, err := apply.Template(t.Context(), tmpl, zone, apply.Request{Domain: "example.com"}); !errors.Is(err, apply.ErrInvalidData) {
 			t.Errorf("%s: err = %v, want %v", name, err, apply.ErrInvalidData)
 		}
 	}
@@ -170,7 +178,7 @@ func TestTemplateApexNS(t *testing.T) {
 		rr("sub.example.com.", dnszone.TypeNS, 3600, "ns2.example.net."),
 	}
 
-	res, err := apply.Template(tmpl, zone, apply.Request{Domain: "example.com"})
+	res, err := apply.Template(t.Context(), tmpl, zone, apply.Request{Domain: "example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +197,7 @@ func TestTemplateTTL(t *testing.T) {
 	)
 	zone := []dnszone.Record{rr("example.com.", dnszone.TypeA, 60, "192.0.2.9")}
 
-	res, err := apply.Template(tmpl, zone, apply.Request{
+	res, err := apply.Template(t.Context(), tmpl, zone, apply.Request{
 		Domain: "example.com",
 		Params: map[string]string{"ttl": "99999999999999999999"},
 	})
@@ -299,7 +307,7 @@ func TestTemplateErrors(t *testing.T) {
 			want: apply.ErrInvalidData,
 		},
 		{
-			name: "redirect",
+			name: "redirect without Redirect",
 			tmpl: parse(t, `{"type": "REDIR301", "host": "@", "target": "https://www.example.com/"}`),
 			req:  apply.Request{Domain: "example.com"},
 			want: apply.ErrUnsupported,
@@ -308,7 +316,7 @@ func TestTemplateErrors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			res, err := apply.Template(tt.tmpl, nil, tt.req)
+			res, err := apply.Template(t.Context(), tt.tmpl, nil, tt.req)
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("err = %v, want %v", err, tt.want)
 			}
@@ -324,18 +332,18 @@ func TestTemplateFlags(t *testing.T) {
 	tmpl := parse(t, `{"type": "A", "host": "@", "pointsTo": "192.0.2.1", "ttl": 300}`)
 
 	tmpl.HostRequired = true
-	if _, err := apply.Template(tmpl, nil, apply.Request{Domain: "example.com"}); !errors.Is(err, apply.ErrHostRequired) {
+	if _, err := apply.Template(t.Context(), tmpl, nil, apply.Request{Domain: "example.com"}); !errors.Is(err, apply.ErrHostRequired) {
 		t.Errorf("hostRequired without host: err = %v, want %v", err, apply.ErrHostRequired)
 	}
 
 	tmpl.HostRequired = false
 	tmpl.SyncBlock = true
 
-	if _, err := apply.Template(tmpl, nil, apply.Request{Domain: "example.com"}); !errors.Is(err, apply.ErrTemplate) {
+	if _, err := apply.Template(t.Context(), tmpl, nil, apply.Request{Domain: "example.com"}); !errors.Is(err, apply.ErrTemplate) {
 		t.Errorf("syncBlock, synchronous: err = %v, want %v", err, apply.ErrTemplate)
 	}
 
-	if _, err := apply.Template(tmpl, nil, apply.Request{Domain: "example.com", Async: true}); err != nil {
+	if _, err := apply.Template(t.Context(), tmpl, nil, apply.Request{Domain: "example.com", Async: true}); err != nil {
 		t.Errorf("syncBlock, asynchronous: err = %v, want nil", err)
 	}
 }
@@ -359,7 +367,7 @@ func ExampleTemplate() {
 		{Name: "example.com.", Type: dnszone.TypeMX, TTL: 3600, Data: "10 mx.example.net."},
 	}
 
-	res, err := apply.Template(tmpl, zone, apply.Request{
+	res, err := apply.Template(context.Background(), tmpl, zone, apply.Request{
 		Domain: "example.com",
 		Params: map[string]string{"ip": "192.0.2.1"},
 	})

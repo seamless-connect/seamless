@@ -5,16 +5,19 @@
 //
 // The zone is given and returned as [dnszone.Record] values. Template
 // computes the result and changes nothing itself; writing it to a DNS
-// provider is up to the caller.
+// provider is up to the caller. The only lookup it makes is the public key
+// of a signed request, through the resolver the caller gives.
 package apply
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
 	"go.seamlessconnect.org/seamless/dc/dnszone"
+	"go.seamlessconnect.org/seamless/dc/signature"
 	"go.seamlessconnect.org/seamless/dc/template"
 )
 
@@ -41,8 +44,13 @@ var (
 	// other (draft-05 Section 10.4): a CNAME and another record at one
 	// name, or an NS record and a record at or below its name.
 	ErrConflict = errors.New("apply: template records conflict")
-	// ErrUnsupported is returned for a template that needs a feature this
-	// package does not implement yet: redirects and signatures.
+	// ErrSignature is returned for a request that must be signed and is
+	// not validly signed (draft-05 Section 8.3.4).
+	ErrSignature = errors.New("apply: invalid signature")
+	// ErrUnsupported is returned for a template that needs something the
+	// request does not provide: a REDIR301 or REDIR302 record without
+	// Request.Redirect, or a signature to verify without
+	// Request.Resolver.
 	ErrUnsupported = errors.New("apply: unsupported")
 )
 
@@ -59,8 +67,35 @@ type Request struct {
 	// none, every record is applied.
 	GroupIDs []string
 	// Async is set for an apply in the asynchronous flow, where syncBlock
-	// does not apply.
+	// does not apply and a signature is optional.
 	Async bool
+
+	// Query is the query string of the apply request exactly as received,
+	// without the leading '?', with sig and key. It is needed for a
+	// template with syncPubKeyDomain: in the synchronous flow, and in the
+	// asynchronous flow when it carries sig or key, the signature must
+	// verify (draft-05 Section 8.3.4). Template checks the signature
+	// only; the caller takes Params, Host and GroupIDs from the same
+	// query string.
+	Query string
+	// Resolver looks up the public key of a signed request. A
+	// *net.Resolver can be used.
+	Resolver signature.Resolver
+
+	// Redirect is how the provider serves the HTTP redirects of REDIR301
+	// and REDIR302 records. A template that applies one is refused with
+	// ErrUnsupported when it is nil.
+	Redirect *Redirect
+}
+
+// Redirect is how a provider serves HTTP redirects.
+type Redirect struct {
+	// Records are added at the owner name of each redirect, such as the A
+	// and AAAA records of the provider's redirect servers. Each must be an
+	// A or AAAA record; its Name is not used. They are applied like
+	// template records, with their own TTL: a REDIR301 or REDIR302 record
+	// has only a host and a target.
+	Records []dnszone.Record
 }
 
 // Result is the outcome of an apply.
@@ -74,14 +109,19 @@ type Result struct {
 }
 
 // Template applies t to zone. The domain and host are compared without
-// regard to case. On error, nothing is applied.
+// regard to case. On error, nothing is applied. ctx is used for the public
+// key lookup of a signed request.
 //
 // Records that the template writes and that are already in the zone with
 // the same data are kept as they are, with their TTL (draft-05 Section
 // 10.4.1.3). Template keeps no record of which template wrote which
 // record: it implements a provider without that state (draft-05 Section 10).
-func Template(t *template.Template, zone []dnszone.Record, req Request) (*Result, error) {
-	a, err := newApplier(t, zone, req)
+//
+// A REDIR301 or REDIR302 record adds a pseudo-record of its type, with the
+// target URL as its Data and no TTL, and the records of req.Redirect. It
+// replaces the A, AAAA, CNAME and redirect records at its owner name.
+func Template(ctx context.Context, t *template.Template, zone []dnszone.Record, req Request) (*Result, error) {
+	a, err := newApplier(ctx, t, zone, req)
 	if err != nil {
 		return nil, err
 	}
@@ -107,17 +147,18 @@ type applier struct {
 	resolver
 
 	// apex is the domain in canonical form.
-	apex   string
-	groups []string
-	zone   []*record
-	added  []*record
+	apex     string
+	groups   []string
+	redirect *Redirect
+	zone     []*record
+	added    []*record
 	// spf holds, by owner name, the SPF records of SPFM template records.
 	spf map[string]*spfRecord
 }
 
 // newApplier checks the template and the request, and returns the applier
 // for them.
-func newApplier(t *template.Template, zone []dnszone.Record, req Request) (*applier, error) {
+func newApplier(ctx context.Context, t *template.Template, zone []dnszone.Record, req Request) (*applier, error) {
 	if t.SyncBlock && !req.Async {
 		return nil, fmt.Errorf("%w: syncBlock is set and the apply is synchronous", ErrTemplate)
 	}
@@ -127,8 +168,8 @@ func newApplier(t *template.Template, zone []dnszone.Record, req Request) (*appl
 		return nil, ErrHostRequired
 	}
 
-	if t.SyncPubKeyDomain != "" && !req.Async {
-		return nil, fmt.Errorf("%w: signature verification", ErrUnsupported)
+	if err := verify(ctx, t, req); err != nil {
+		return nil, err
 	}
 
 	if !dnszone.ValidDomainName(domain) {
@@ -142,6 +183,7 @@ func newApplier(t *template.Template, zone []dnszone.Record, req Request) (*appl
 	a := &applier{
 		resolver: resolver{domain: domain, host: host, params: req.Params},
 		apex:     canonical(domain),
+		redirect: req.Redirect,
 		spf:      make(map[string]*spfRecord),
 	}
 
@@ -180,7 +222,7 @@ func (a *applier) add(tr template.Record) error {
 
 	switch tr.Type {
 	case dnszone.TypeREDIR301, dnszone.TypeREDIR302:
-		return fmt.Errorf("%w: %s records", ErrUnsupported, tr.Type)
+		return a.redir(tr)
 	case template.TypeSPFM:
 		return a.spfm(tr)
 	case dnszone.TypeSRV:
@@ -193,6 +235,12 @@ func (a *applier) add(tr template.Record) error {
 		return err
 	}
 
+	return a.place(n, tr)
+}
+
+// place checks n, built from tr, against the records the template already
+// adds, marks the zone records it replaces, and adds it.
+func (a *applier) place(n *record, tr template.Record) error {
 	if err := a.checkSelf(n); err != nil {
 		return err
 	}

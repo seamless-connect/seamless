@@ -212,6 +212,8 @@ func TestUnselected(t *testing.T) {
 		{Meta{Kind: KindBoth, Tags: []string{"spfm"}}, Options{SkipTags: []string{"spfm"}}, true},
 		{Meta{Kind: KindBoth, Tags: []string{"spfm"}}, Options{SkipTags: []string{"redirect"}}, false},
 		{Meta{ID: "d05_srv_port_leading_zero", Kind: KindBoth}, Options{}, true},
+		{Meta{ID: "x", Kind: KindBoth}, Options{Skip: map[string]string{"x": "reason"}}, true},
+		{Meta{ID: "y", Kind: KindBoth}, Options{Skip: map[string]string{"x": "reason"}}, false},
 	}
 
 	for _, tt := range tests {
