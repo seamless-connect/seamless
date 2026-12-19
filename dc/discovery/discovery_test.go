@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"go.seamlessconnect.org/seamless/dc/discovery"
 )
@@ -39,7 +40,9 @@ type reply struct {
 }
 
 // server answers requests by URL from a map and records the URLs asked for.
-// A URL that is not in the map fails as an unreachable host does.
+// A URL that is not in the map fails as an unreachable host does, and a
+// reply with status 0 hangs until the request's context ends. As with a
+// real client, a request whose context has ended fails.
 type server struct {
 	replies map[string]reply
 	asked   []string
@@ -49,9 +52,19 @@ func (s *server) Do(req *http.Request) (*http.Response, error) {
 	url := req.URL.String()
 	s.asked = append(s.asked, url)
 
+	if err := req.Context().Err(); err != nil {
+		return nil, err
+	}
+
 	r, ok := s.replies[url]
 	if !ok {
 		return nil, errors.New("connection refused")
+	}
+
+	if r.status == 0 {
+		<-req.Context().Done()
+
+		return nil, req.Context().Err()
 	}
 
 	return &http.Response{
@@ -326,5 +339,30 @@ func TestDiscoverErrors(t *testing.T) {
 
 	if len(srv.asked) != 0 {
 		t.Errorf("asked %q, want no requests", srv.asked)
+	}
+}
+
+// TestDiscoverHang checks that an end-point that hangs leaves the next one
+// time to answer.
+func TestDiscoverHang(t *testing.T) {
+	srv := &server{replies: map[string]reply{
+		"https://hang.example.net/v2/example.com/settings": {},
+		"https://dc.example.net/v2/example.com/settings":   {200, settingsJSON},
+	}}
+	c := &discovery.Client{
+		Resolver: resolver{"_domainconnect.example.com.": {"hang.example.net", "dc.example.net"}},
+		HTTP:     srv,
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+
+	s, err := c.Discover(ctx, "example.com")
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+
+	if s.ProviderID != "dns.example.net" {
+		t.Errorf("provider %q", s.ProviderID)
 	}
 }

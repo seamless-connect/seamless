@@ -33,8 +33,11 @@ import (
 // provider to hand off to.
 const UserAgent = "Seamless-Connect (+https://seamlessconnect.org)"
 
-// requestTimeout bounds the requests the service makes for one request.
-const requestTimeout = 25 * time.Second
+// requestTimeout bounds the requests the service makes for one request. It
+// stays under the 15 seconds a load balancer in front may allow a response,
+// so a slow provider gets the service's own answer rather than the load
+// balancer's.
+const requestTimeout = 12 * time.Second
 
 // ErrConfig is returned by New for a configuration that is not valid.
 var ErrConfig = errors.New("connect: invalid configuration")

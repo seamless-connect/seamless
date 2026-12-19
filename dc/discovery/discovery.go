@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"go.seamlessconnect.org/seamless/dc/dnszone"
 )
@@ -88,7 +89,9 @@ type Client struct {
 //
 // When the record has several valid values, up to three are tried in turn
 // until one gives valid settings. Otherwise the errors of all are returned.
-// Each try is bounded by the HTTP client; ctx bounds the whole call.
+// Each try is bounded by the HTTP client; ctx bounds the whole call. When
+// ctx has a deadline, each try gets an even share of the time left, so one
+// that hangs does not leave the next none.
 func (c *Client) Discover(ctx context.Context, domain string) (*Settings, error) {
 	if c.Resolver == nil || c.HTTP == nil {
 		return nil, fmt.Errorf("%w: a Client needs a Resolver and an HTTP client", ErrInvalidInput)
@@ -105,8 +108,9 @@ func (c *Client) Discover(ctx context.Context, domain string) (*Settings, error)
 	}
 
 	var errs []error
-	for _, prefix := range prefixes[:min(len(prefixes), maxAttempts)] {
-		s, err := c.settings(ctx, prefix, name)
+	attempts := prefixes[:min(len(prefixes), maxAttempts)]
+	for i, prefix := range attempts {
+		s, err := c.attempt(ctx, len(attempts)-i, prefix, name)
 		if err == nil {
 			return s, nil
 		}
@@ -115,6 +119,19 @@ func (c *Client) Discover(ctx context.Context, domain string) (*Settings, error)
 	}
 
 	return nil, errors.Join(errs...)
+}
+
+// attempt fetches the settings at prefix with its share of ctx's time,
+// left tries being left in all.
+func (c *Client) attempt(ctx context.Context, left int, prefix, name string) (*Settings, error) {
+	if deadline, ok := ctx.Deadline(); ok && left > 1 {
+		var cancel context.CancelFunc
+
+		ctx, cancel = context.WithTimeout(ctx, time.Until(deadline)/time.Duration(left))
+		defer cancel()
+	}
+
+	return c.settings(ctx, prefix, name)
 }
 
 // zoneName returns domain in lower-case A-label form, without a trailing
