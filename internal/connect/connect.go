@@ -4,9 +4,7 @@
 // provider (draft-05 Section 7) and sends the Service Provider there.
 //
 //   - GET /v2/{domain}/settings answers with the provider's settings, with
-//     urlSyncUX and urlAPI pointing here.
-//   - GET /api/{domain}/v2/domainTemplates/providers/{providerId}/services/{serviceId}
-//     asks the provider whether it supports the template (Section 8.2).
+//     urlSyncUX pointing here.
 //   - GET /sync/v2/domainTemplates/providers/{providerId}/services/{serviceId}/apply
 //     redirects the user agent to the provider's apply URL with the query
 //     string exactly as received, so the provider verifies the signature
@@ -86,7 +84,6 @@ func New(cfg Config) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v2/{domain}/settings", s.settings)
-	mux.HandleFunc("GET /api/{domain}"+template, s.template)
 	mux.HandleFunc("GET /sync"+template+"/apply", s.apply)
 
 	return s.logRequests(mux), nil
