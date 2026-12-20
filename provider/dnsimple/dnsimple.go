@@ -1,9 +1,10 @@
 // Package dnsimple is the driver for DNSimple, through its API v2
 // (https://developer.dnsimple.com/v2/).
 //
-// [Provider] describes DNSimple for a [provider.Registry]. A [Client] calls
-// the API for one account with the user's access token. For now it reads:
-// it checks that the account holds a zone and lists the zone's records.
+// [Provider] describes DNSimple for a [provider.Registry]. [OAuth] gets an
+// access token for the user's account, and a [Client] calls the API for
+// that account with it. For now the Client reads: it checks that the
+// account holds a zone and lists the zone's records.
 package dnsimple
 
 import (
@@ -22,11 +23,23 @@ import (
 	"go.seamlessconnect.org/seamless/provider"
 )
 
-// Base URLs of the API.
+// Base URLs of the API and of the web application, where users authorize
+// OAuth applications.
 const (
-	productionURL = "https://api.dnsimple.com/v2/"
-	sandboxURL    = "https://api.sandbox.dnsimple.com/v2/"
+	productionURL    = "https://api.dnsimple.com/v2/"
+	sandboxURL       = "https://api.sandbox.dnsimple.com/v2/"
+	productionAppURL = "https://app.dnsimple.com/"
+	sandboxAppURL    = "https://app.sandbox.dnsimple.com/"
 )
+
+// apiURL returns the base URL of the production or the sandbox API.
+func apiURL(sandbox bool) string {
+	if sandbox {
+		return sandboxURL
+	}
+
+	return productionURL
+}
 
 const (
 	// perPage is the most records the API returns per page.
@@ -219,12 +232,7 @@ var errNotFound = errors.New("not found")
 // get calls the API at path below the account and decodes the JSON answer
 // into v.
 func (c *Client) get(ctx context.Context, path string, query url.Values, v any) error {
-	base := productionURL
-	if c.Sandbox {
-		base = sandboxURL
-	}
-
-	u := base + c.Account + "/" + path
+	u := apiURL(c.Sandbox) + c.Account + "/" + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
@@ -235,24 +243,13 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, v any) 
 	}
 
 	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("Accept", "application/json")
 
-	resp, err := c.HTTP.Do(req)
+	code, body, err := send(c.HTTP, req)
 	if err != nil {
-		return fmt.Errorf("%w: %w", provider.ErrAPI, err)
-	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
-	if err != nil {
-		return fmt.Errorf("%w: reading the answer: %w", provider.ErrAPI, err)
+		return err
 	}
 
-	if len(body) > maxBody {
-		return fmt.Errorf("%w: answer over %d bytes", provider.ErrAPI, maxBody)
-	}
-
-	if err := statusError(resp.StatusCode, body); err != nil {
+	if err := statusError(code, body); err != nil {
 		return err
 	}
 
@@ -261,6 +258,36 @@ func (c *Client) get(ctx context.Context, path string, query url.Values, v any) 
 	}
 
 	return nil
+}
+
+// send sends req, asking for JSON, and returns the status code and body of
+// the answer, bounded to maxBody bytes.
+func send(hc HTTPClient, req *http.Request) (int, []byte, error) {
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := hc.Do(req)
+	if err != nil {
+		// A *url.Error names the URL of the last request, which for a
+		// refused redirect is the Location the server sent and can hold a
+		// code or token. Only the URL of req is named.
+		if ue, ok := errors.AsType[*url.Error](err); ok {
+			err = ue.Err
+		}
+
+		return 0, nil, fmt.Errorf("%w: %s %s: %w", provider.ErrAPI, req.Method, req.URL, err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return 0, nil, fmt.Errorf("%w: reading the answer: %w", provider.ErrAPI, err)
+	}
+
+	if len(body) > maxBody {
+		return 0, nil, fmt.Errorf("%w: answer over %d bytes", provider.ErrAPI, maxBody)
+	}
+
+	return resp.StatusCode, body, nil
 }
 
 // statusError returns the error for an answer with status code, or nil for
