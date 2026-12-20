@@ -45,6 +45,42 @@ To roll out a specific build, set `newTag` in `kustomization.yaml` to its
    curl -sSI https://connect.staging.seamlessconnect.org/healthz
    ```
 
+## Secrets
+
+The Secret `seamlessd` holds what must not be in this repository: the
+session keys and the drivers' OAuth clients. The workload reads each of its
+keys as an environment variable, and its container does not start without
+it, so create it before the first apply that needs it:
+
+```sh
+read -s "DNSIMPLE_SECRET?DNSimple client secret: "; echo
+read -s "DOMAINCHIEF_SECRET?Domain Chief client secret: "; echo
+datumctl apply -f - <<EOF
+apiVersion: v1
+kind: Secret
+metadata:
+  name: seamlessd
+type: Opaque
+stringData:
+  SEAMLESS_SESSION_KEYS: "$(openssl rand -base64 32)"
+  SEAMLESS_DNSIMPLE_CLIENT_ID: "<DNSimple sandbox client ID>"
+  SEAMLESS_DNSIMPLE_CLIENT_SECRET: "$DNSIMPLE_SECRET"
+  SEAMLESS_DOMAINCHIEF_CLIENT_ID: "<Account Chief client ID>"
+  SEAMLESS_DOMAINCHIEF_CLIENT_SECRET: "$DOMAINCHIEF_SECRET"
+EOF
+unset DNSIMPLE_SECRET DOMAINCHIEF_SECRET
+datumctl describe secret seamlessd    # key names and sizes, no values
+```
+
+`read -s` (zsh) keeps the secrets out of the shell history. Each OAuth
+client's redirect URL is the connect URL and `/oauth/<driver>/callback`,
+such as `https://connect.staging.seamlessconnect.org/oauth/dnsimple/callback`.
+
+An instance reads the Secret when it starts, so roll the instances after a
+change. To rotate the session keys without ending sign-ins in progress, set
+`SEAMLESS_SESSION_KEYS` to `old,new`, then to `new,old` once every instance
+runs with the first.
+
 ## Things to know
 
 - Instances have IPv6 addresses only. IPv4-only providers are reached
