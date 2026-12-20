@@ -23,6 +23,19 @@ spec:
                 # Instances have IPv6 addresses only.
                 - name: SEAMLESS_ADDR
                   value: "[::]:8080"
+                # Staging signs in at DNSimple's sandbox, and the drivers
+                # claim test domains (sc-<provider>-...) by name.
+                - name: SEAMLESS_DNSIMPLE_SANDBOX
+                  value: "true"
+                - name: SEAMLESS_TEST_DOMAINS
+                  value: "true"
+              # SEAMLESS_SESSION_KEYS and the drivers' OAuth clients, from
+              # the Secret seamlessd, which is not in this repository: see
+              # deploy/datum/README.md. The container does not start
+              # without it.
+              envFrom:
+                - secretRef:
+                    name: seamlessd
               ports:
                 - name: http
                   port: 8080
