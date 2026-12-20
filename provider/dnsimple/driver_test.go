@@ -48,7 +48,7 @@ func TestDriver(t *testing.T) {
 		t.Errorf("RedirectURL %q", d.RedirectURL())
 	}
 
-	if u, err := d.AuthorizeURL("st", "verifier"); err != nil || !strings.HasPrefix(u, "https://app.sandbox.dnsimple.com/oauth/authorize?") || !strings.Contains(u, "state=st") {
+	if u, err := d.AuthorizeURL("st", "verifier", "example.org"); err != nil || !strings.HasPrefix(u, "https://app.sandbox.dnsimple.com/oauth/authorize?") || !strings.Contains(u, "state=st") {
 		t.Errorf("AuthorizeURL = %q, %v", u, err)
 	}
 

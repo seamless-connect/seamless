@@ -110,6 +110,8 @@ type driver struct {
 	// verifiers are the code verifiers of each call to AuthorizeURL and
 	// Zone.
 	verifiers []string
+	// zones are the zones of each call to AuthorizeURL.
+	zones []string
 }
 
 func (d *driver) Provider() dcprovider.Provider {
@@ -124,12 +126,13 @@ func (d *driver) RedirectURL() string {
 	return d.base + "/oauth/" + d.id + "/callback"
 }
 
-func (d *driver) AuthorizeURL(state, verifier string) (string, error) {
+func (d *driver) AuthorizeURL(state, verifier, zone string) (string, error) {
 	if d.authErr != nil {
 		return "", d.authErr
 	}
 
 	d.verifiers = append(d.verifiers, verifier)
+	d.zones = append(d.zones, zone)
 
 	return "https://signin.example/authorize?state=" + url.QueryEscape(state), nil
 }
@@ -379,6 +382,10 @@ func TestOwnFlow(t *testing.T) {
 		t.Errorf("verifiers %q", v)
 	}
 
+	if len(f.driver.zones) != 1 || f.driver.zones[0] != ownDomain {
+		t.Errorf("signed in for zones %q; want %s", f.driver.zones, ownDomain)
+	}
+
 	if _, again := f.start(t, "domain="+ownDomain+"&ip=192.0.2.10&id=new"); len(f.driver.verifiers) != 3 || f.driver.verifiers[2] == v[0] || again == state {
 		t.Errorf("a second sign-in reused the verifier or state: %q", f.driver.verifiers)
 	}
@@ -513,6 +520,8 @@ func TestOwnPageReturn(t *testing.T) {
 	}{
 		{name: "declined", template: listed, target: "error=access_denied",
 			location: done + "error=access_denied&error_description=user_cancel%3A+access+not+given&state=s1"},
+		{name: "sign-in failed", template: listed, target: "error=invalid_authorization_details",
+			location: done + "error=temporarily_unavailable&error_description=sign-in+failed&state=s1"},
 		{name: "zone not in the account", template: listed, target: "code=c",
 			setup:    func(f *ownFixture) { f.driver.err = dcprovider.ErrZoneNotFound },
 			location: done + "error=access_denied&error_description=no+access+to+the+domain&state=s1"},
@@ -914,6 +923,12 @@ func TestOwnCallbackPages(t *testing.T) {
 		{name: "declined", target: func(c *http.Cookie, state string) (string, []*http.Cookie) {
 			return "/oauth/fake/callback?error=access_denied&state=" + state, []*http.Cookie{c}
 		}, want: http.StatusOK, says: "You did not give Seamless Connect access to your Fake DNS account", kind: `"outcome":"declined"`},
+		{name: "refused by the provider", target: func(c *http.Cookie, state string) (string, []*http.Cookie) {
+			return "/oauth/fake/callback?error=invalid_authorization_details&state=" + state, []*http.Cookie{c}
+		}, want: http.StatusBadGateway, says: "Fake DNS could not sign you in", kind: `"providerError":"invalid_authorization_details"`},
+		{name: "unknown provider error", target: func(c *http.Cookie, state string) (string, []*http.Cookie) {
+			return "/oauth/fake/callback?error=%3Cscript%3E&state=" + state, []*http.Cookie{c}
+		}, want: http.StatusBadGateway, says: "try again in a few minutes", kind: `"providerError":"other"`},
 		{name: "no code", target: func(c *http.Cookie, state string) (string, []*http.Cookie) {
 			return "/oauth/fake/callback?state=" + state, []*http.Cookie{c}
 		}, want: http.StatusBadRequest, says: "sent you back without access", kind: `"outcome":"sign-in refused"`},

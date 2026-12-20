@@ -25,10 +25,21 @@ const (
 // scope lets an access token read the DNS records of the team's domains.
 const scope = "domainchief:dns:read"
 
+// domainType is the type of the RFC 9396 authorization details that limit
+// a token to one domain of the team.
+const domainType = "domainchief:domain"
+
+// detail is an authorization detail (RFC 9396) as Account Chief takes and
+// returns it: a resource the token is limited to.
+type detail struct {
+	Type       string `json:"type"`
+	Identifier string `json:"identifier"`
+}
+
 // OAuth is an OAuth client of Account Chief registered as a confidential
 // client, with redirect URL RedirectURL. It sends the user to Account
 // Chief to sign in and pick a team, and trades the code that comes back
-// for an access token to that team's domains. Account Chief takes PKCE
+// for an access token to one domain of that team. Account Chief takes PKCE
 // (RFC 7636) only with S256, and requires it. HTTP, ClientID,
 // ClientSecret and RedirectURL are required.
 type OAuth struct {
@@ -44,19 +55,20 @@ type OAuth struct {
 
 // Token is the access an authorization grants.
 type Token struct {
-	// AccessToken authorizes API calls for the team the user picked. It
-	// expires; Seamless uses it once.
+	// AccessToken authorizes API calls for the domain it was asked for, in
+	// the team the user picked. It expires; Seamless uses it once.
 	AccessToken string
 }
 
 // AuthorizeURL returns the URL of the page where the user signs in and
-// authorizes the client to read DNS records. state comes back with the
-// user to RedirectURL, with a code to pass to [OAuth.Exchange], or with an
+// authorizes the client to read the DNS records of zone, and no other
+// domain (RFC 9396 authorization details). state comes back with the user
+// to RedirectURL, with a code to pass to [OAuth.Exchange], or with an
 // error parameter when the user declines. It must be unguessable and tied
 // to the user's browser, so the callback can tell that this browser asked
 // for it. verifier is the PKCE code verifier, 43 to 128 characters of
 // A-Z, a-z, 0-9 and "-._~", new for each sign-in and kept until Exchange.
-func (o *OAuth) AuthorizeURL(state, verifier string) (string, error) {
+func (o *OAuth) AuthorizeURL(state, verifier, zone string) (string, error) {
 	if err := o.check(); err != nil {
 		return "", err
 	}
@@ -69,6 +81,16 @@ func (o *OAuth) AuthorizeURL(state, verifier string) (string, error) {
 		return "", fmt.Errorf("domainchief: code verifier not valid: %w", provider.ErrInvalidInput)
 	}
 
+	name, err := provider.ZoneName(zone)
+	if err != nil {
+		return "", fmt.Errorf("domainchief: %w", err)
+	}
+
+	details, err := json.Marshal([]detail{{Type: domainType, Identifier: name}})
+	if err != nil {
+		return "", fmt.Errorf("domainchief: authorization details: %w: %w", provider.ErrInvalidInput, err)
+	}
+
 	query := url.Values{
 		"response_type":         {"code"},
 		"client_id":             {o.ClientID},
@@ -77,24 +99,33 @@ func (o *OAuth) AuthorizeURL(state, verifier string) (string, error) {
 		"state":                 {state},
 		"code_challenge":        {challenge(verifier)},
 		"code_challenge_method": {"S256"},
+		"authorization_details": {string(details)},
 	}
 
 	return authorizeURL + "?" + query.Encode(), nil
 }
 
-// Exchange trades the code that came back, with the verifier its
+// Exchange trades the code that came back, with the verifier and zone its
 // AuthorizeURL was made with, for a token. It returns an error wrapping
 // provider.ErrUnauthorized when Account Chief refuses the code, which is
 // expired, used, not issued to this client or not for this verifier, or
 // when the user did not grant the scope to read DNS records, and another
-// error of package provider when the call fails.
-func (o *OAuth) Exchange(ctx context.Context, code, verifier string) (*Token, error) {
+// error of package provider when the call fails or the token is limited
+// to other resources than zone. A token that comes back without
+// authorization details, from an Account Chief that does not limit
+// tokens, is taken as it is.
+func (o *OAuth) Exchange(ctx context.Context, code, verifier, zone string) (*Token, error) {
 	if err := o.check(); err != nil {
 		return nil, err
 	}
 
 	if code == "" || !validVerifier(verifier) {
 		return nil, fmt.Errorf("domainchief: no code, or code verifier not valid: %w", provider.ErrInvalidInput)
+	}
+
+	name, err := provider.ZoneName(zone)
+	if err != nil {
+		return nil, fmt.Errorf("domainchief: %w", err)
 	}
 
 	form := url.Values{
@@ -123,9 +154,10 @@ func (o *OAuth) Exchange(ctx context.Context, code, verifier string) (*Token, er
 	}
 
 	var resp struct {
-		AccessToken string  `json:"access_token"`
-		TokenType   string  `json:"token_type"`
-		Scope       *string `json:"scope"`
+		AccessToken string    `json:"access_token"`
+		TokenType   string    `json:"token_type"`
+		Scope       *string   `json:"scope"`
+		Details     *[]detail `json:"authorization_details"`
 	}
 
 	switch err := json.Unmarshal(answer, &resp); {
@@ -136,6 +168,8 @@ func (o *OAuth) Exchange(ctx context.Context, code, verifier string) (*Token, er
 	case resp.Scope != nil && !slices.Contains(strings.Fields(*resp.Scope), scope):
 		// A token without the scope would only be refused by the API.
 		return nil, fmt.Errorf("domainchief: token request: %w: %s not granted", provider.ErrUnauthorized, scope)
+	case resp.Details != nil && !slices.Equal(*resp.Details, []detail{{Type: domainType, Identifier: name}}):
+		return nil, fmt.Errorf("domainchief: token request: %w: token not limited to %s", provider.ErrAPI, name)
 	}
 
 	return &Token{AccessToken: resp.AccessToken}, nil

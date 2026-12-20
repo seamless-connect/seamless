@@ -2,8 +2,8 @@
 // (https://docs.chief.tools/developers/domainchief).
 //
 // [Provider] describes Domain Chief for a [provider.Registry]. [OAuth] gets
-// an access token through Account Chief, Chief Tools' authorization server,
-// and a [Client] calls the API with it. For now the Client reads: it lists
+// an access token to one domain through Account Chief, Chief Tools'
+// authorization server, and a [Client] calls the API with it. For now the Client reads: it lists
 // the records of a zone. [Driver] puts them together for one sign-in.
 //
 // Domain Chief has Domain Connect of its own: its hosted zones publish a

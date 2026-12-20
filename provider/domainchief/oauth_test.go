@@ -69,7 +69,7 @@ func oauth(s domainchief.HTTPClient) *domainchief.OAuth {
 }
 
 func TestAuthorizeURL(t *testing.T) {
-	got, err := oauth(&tokenServer{t: t}).AuthorizeURL("st&te=1", verifier)
+	got, err := oauth(&tokenServer{t: t}).AuthorizeURL("st&te=1", verifier, "Example.ORG.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +93,7 @@ func TestAuthorizeURL(t *testing.T) {
 		"state":                 {"st&te=1"},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(sum[:])},
 		"code_challenge_method": {"S256"},
+		"authorization_details": {`[{"type":"domainchief:domain","identifier":"example.org"}]`},
 	}
 	if !reflect.DeepEqual(u.Query(), want) {
 		t.Errorf("query %v; want %v", u.Query(), want)
@@ -103,10 +104,38 @@ func TestAuthorizeURL(t *testing.T) {
 	}
 }
 
+func TestAuthorizeURLZone(t *testing.T) {
+	o := oauth(&tokenServer{t: t})
+
+	got, err := o.AuthorizeURL("state", verifier, "bücher.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	u, err := url.Parse(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if d := u.Query().Get("authorization_details"); d != `[{"type":"domainchief:domain","identifier":"xn--bcher-kva.example"}]` {
+		t.Errorf("authorization details %s; want the A-label", d)
+	}
+
+	for _, zone := range []string{"", "not a domain", "example"} {
+		if u, err := o.AuthorizeURL("state", verifier, zone); !errors.Is(err, provider.ErrInvalidInput) || u != "" {
+			t.Errorf("zone %q: got %q, %v; want ErrInvalidInput", zone, u, err)
+		}
+
+		if tok, err := o.Exchange(t.Context(), "code", verifier, zone); !errors.Is(err, provider.ErrInvalidInput) || tok != nil {
+			t.Errorf("Exchange for zone %q: got %v, %v; want ErrInvalidInput", zone, tok, err)
+		}
+	}
+}
+
 // TestChallengeVector checks the challenge against the example of RFC 7636
 // Appendix B.
 func TestChallengeVector(t *testing.T) {
-	got, err := oauth(&tokenServer{t: t}).AuthorizeURL("state", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")
+	got, err := oauth(&tokenServer{t: t}).AuthorizeURL("state", "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", "example.org")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +154,7 @@ func TestVerifier(t *testing.T) {
 	o := oauth(&tokenServer{t: t})
 
 	for _, v := range []string{verifier, strings.Repeat("~", 128), strings.Repeat("Z", 43) + "z09"} {
-		if _, err := o.AuthorizeURL("state", v); err != nil {
+		if _, err := o.AuthorizeURL("state", v, "example.org"); err != nil {
 			t.Errorf("verifier %q: %v", v, err)
 		}
 	}
@@ -140,11 +169,11 @@ func TestVerifier(t *testing.T) {
 		verifier[1:] + " ",
 		verifier[1:] + "é",
 	} {
-		if u, err := o.AuthorizeURL("state", v); !errors.Is(err, provider.ErrInvalidInput) || u != "" {
+		if u, err := o.AuthorizeURL("state", v, "example.org"); !errors.Is(err, provider.ErrInvalidInput) || u != "" {
 			t.Errorf("AuthorizeURL with verifier %q: got %q, %v; want ErrInvalidInput", v, u, err)
 		}
 
-		if tok, err := o.Exchange(t.Context(), "code", v); !errors.Is(err, provider.ErrInvalidInput) || tok != nil {
+		if tok, err := o.Exchange(t.Context(), "code", v, "example.org"); !errors.Is(err, provider.ErrInvalidInput) || tok != nil {
 			t.Errorf("Exchange with verifier %q: got %v, %v; want ErrInvalidInput", v, tok, err)
 		}
 	}
@@ -158,11 +187,11 @@ func TestOAuthConfig(t *testing.T) {
 		"no redirect URL":  {HTTP: &tokenServer{t: t}, ClientID: "client-id", ClientSecret: "client-secret"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if u, err := o.AuthorizeURL("state", verifier); !errors.Is(err, provider.ErrInvalidInput) || u != "" {
+			if u, err := o.AuthorizeURL("state", verifier, "example.org"); !errors.Is(err, provider.ErrInvalidInput) || u != "" {
 				t.Errorf("AuthorizeURL: got %q, %v; want ErrInvalidInput", u, err)
 			}
 
-			if tok, err := o.Exchange(t.Context(), "code", verifier); !errors.Is(err, provider.ErrInvalidInput) || tok != nil {
+			if tok, err := o.Exchange(t.Context(), "code", verifier, "example.org"); !errors.Is(err, provider.ErrInvalidInput) || tok != nil {
 				t.Errorf("Exchange: got %v, %v; want ErrInvalidInput", tok, err)
 			}
 		})
@@ -171,11 +200,11 @@ func TestOAuthConfig(t *testing.T) {
 	s := &tokenServer{t: t}
 	o := oauth(s)
 
-	if u, err := o.AuthorizeURL("", verifier); !errors.Is(err, provider.ErrInvalidInput) || u != "" {
+	if u, err := o.AuthorizeURL("", verifier, "example.org"); !errors.Is(err, provider.ErrInvalidInput) || u != "" {
 		t.Errorf("AuthorizeURL without state: got %q, %v; want ErrInvalidInput", u, err)
 	}
 
-	if tok, err := o.Exchange(t.Context(), "", verifier); !errors.Is(err, provider.ErrInvalidInput) || tok != nil {
+	if tok, err := o.Exchange(t.Context(), "", verifier, "example.org"); !errors.Is(err, provider.ErrInvalidInput) || tok != nil {
 		t.Errorf("Exchange without code: got %v, %v; want ErrInvalidInput", tok, err)
 	}
 
@@ -189,10 +218,12 @@ func TestExchange(t *testing.T) {
 		`{"token_type":"Bearer","expires_in":3600,"access_token":"granted","scope":"domainchief:dns:read"}`,
 		`{"token_type":"bearer","access_token":"granted","scope":"openid domainchief:dns:read"}`,
 		`{"token_type":"Bearer","access_token":"granted"}`,
+		`{"token_type":"Bearer","access_token":"granted","authorization_details":null}`,
+		`{"token_type":"Bearer","access_token":"granted","scope":"domainchief:dns:read","authorization_details":[{"type":"domainchief:domain","identifier":"example.org"}]}`,
 	} {
 		s := &tokenServer{t: t, reply: reply{http.StatusOK, answer}}
 
-		tok, err := oauth(s).Exchange(t.Context(), "the-code", verifier)
+		tok, err := oauth(s).Exchange(t.Context(), "the-code", verifier, "Example.ORG.")
 		if err != nil {
 			t.Fatalf("%s: %v", answer, err)
 		}
@@ -239,12 +270,18 @@ func TestExchangeErrors(t *testing.T) {
 		{name: "not JSON", reply: reply{http.StatusOK, `oops`}, err: provider.ErrAPI},
 		{name: "no token", reply: reply{http.StatusOK, `{"token_type":"bearer"}`}, err: provider.ErrAPI},
 		{name: "other token type", reply: reply{http.StatusOK, `{"access_token":"x","token_type":"mac"}`}, err: provider.ErrAPI},
+		{name: "another domain", reply: reply{http.StatusOK, `{"access_token":"x","token_type":"Bearer","authorization_details":[{"type":"domainchief:domain","identifier":"example.net"}]}`}, err: provider.ErrAPI, text: "token not limited to example.org"},
+		{name: "another domain too", reply: reply{http.StatusOK, `{"access_token":"x","token_type":"Bearer","authorization_details":[{"type":"domainchief:domain","identifier":"example.org"},{"type":"domainchief:domain","identifier":"example.net"}]}`}, err: provider.ErrAPI},
+		{name: "a contact", reply: reply{http.StatusOK, `{"access_token":"x","token_type":"Bearer","authorization_details":[{"type":"domainchief:domain","identifier":"example.org"},{"type":"domainchief:contact","identifier":"C1"}]}`}, err: provider.ErrAPI},
+		{name: "another type", reply: reply{http.StatusOK, `{"access_token":"x","token_type":"Bearer","authorization_details":[{"type":"domainchief:contact","identifier":"example.org"}]}`}, err: provider.ErrAPI},
+		{name: "no details", reply: reply{http.StatusOK, `{"access_token":"x","token_type":"Bearer","authorization_details":[]}`}, err: provider.ErrAPI},
+		{name: "details not a list", reply: reply{http.StatusOK, `{"access_token":"x","token_type":"Bearer","authorization_details":{"type":"domainchief:domain","identifier":"example.org"}}`}, err: provider.ErrAPI},
 		{name: "answer too large", reply: reply{http.StatusOK, `{"access_token":"` + strings.Repeat("x", 1<<20) + `"}`}, err: provider.ErrAPI},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			tok, err := oauth(&tokenServer{t: t, reply: tt.reply}).Exchange(t.Context(), "code", verifier)
+			tok, err := oauth(&tokenServer{t: t, reply: tt.reply}).Exchange(t.Context(), "code", verifier, "example.org")
 			if !errors.Is(err, tt.err) || tok != nil {
 				t.Fatalf("got %v, %v; want %v", tok, err, tt.err)
 			}
@@ -266,7 +303,7 @@ func TestExchangeErrors(t *testing.T) {
 
 func TestExchangeErrorCodes(t *testing.T) {
 	for _, code := range []string{"invalid_request", "invalid_client", "unauthorized_client", "unsupported_grant_type", "invalid_scope"} {
-		_, err := oauth(&tokenServer{t: t, reply: reply{http.StatusBadRequest, `{"error":"` + code + `"}`}}).Exchange(t.Context(), "code", verifier)
+		_, err := oauth(&tokenServer{t: t, reply: reply{http.StatusBadRequest, `{"error":"` + code + `"}`}}).Exchange(t.Context(), "code", verifier, "example.org")
 		if !errors.Is(err, provider.ErrAPI) || !strings.HasSuffix(err.Error(), "status 400: "+code) {
 			t.Errorf("%s: got %v; want ErrAPI naming it", code, err)
 		}
@@ -274,7 +311,7 @@ func TestExchangeErrorCodes(t *testing.T) {
 }
 
 func TestExchangeUnreachable(t *testing.T) {
-	tok, err := oauth(&tokenServer{t: t, err: errors.New("connection refused")}).Exchange(t.Context(), "code", verifier)
+	tok, err := oauth(&tokenServer{t: t, err: errors.New("connection refused")}).Exchange(t.Context(), "code", verifier, "example.org")
 	if !errors.Is(err, provider.ErrAPI) || tok != nil {
 		t.Fatalf("got %v, %v; want ErrAPI", tok, err)
 	}
@@ -312,7 +349,7 @@ func TestRedirectNotQuoted(t *testing.T) {
 
 	o := oauth(hc)
 
-	tok, err := o.Exchange(t.Context(), "code", verifier)
+	tok, err := o.Exchange(t.Context(), "code", verifier, "example.org")
 	if !errors.Is(err, provider.ErrAPI) || tok != nil {
 		t.Fatalf("Exchange: got %v, %v; want ErrAPI", tok, err)
 	}

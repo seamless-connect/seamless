@@ -105,8 +105,10 @@ type Driver interface {
 	// back to RedirectURL with state and a code, or an error parameter.
 	// verifier is a PKCE code verifier (RFC 7636), new for each sign-in
 	// and kept from the browser until Zone: a driver whose provider takes
-	// PKCE sends its S256 challenge, and others ignore it.
-	AuthorizeURL(state, verifier string) (string, error)
+	// PKCE sends its S256 challenge, and others ignore it. zone is the
+	// domain the user signs in for: a driver whose provider can limit the
+	// access to one domain asks for zone only.
+	AuthorizeURL(state, verifier, zone string) (string, error)
 	// Zone trades the code that came back with state, and verifier, for
 	// access to the user's account, checks that the account holds zone,
 	// and returns its records. Errors wrap those of package provider.

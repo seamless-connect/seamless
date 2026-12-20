@@ -49,7 +49,7 @@ func hasVerifier(req *http.Request) bool {
 
 func TestDriver(t *testing.T) {
 	ok := chief{
-		"POST " + tokenURL: {200, `{"access_token":"granted","token_type":"Bearer","expires_in":3600,"scope":"domainchief:dns:read"}`},
+		"POST " + tokenURL: {200, `{"access_token":"granted","token_type":"Bearer","expires_in":3600,"scope":"domainchief:dns:read","authorization_details":[{"type":"domainchief:domain","identifier":"example.org"}]}`},
 		"GET " + list:      {200, page(1, 1, record("A", "", "192.0.2.1", 0))},
 	}
 
@@ -68,14 +68,20 @@ func TestDriver(t *testing.T) {
 	sum := sha256.Sum256([]byte(other))
 	challenge := "code_challenge=" + base64.RawURLEncoding.EncodeToString(sum[:])
 
-	if u, err := d.AuthorizeURL("st", other); err != nil || !strings.HasPrefix(u, "https://account.chief.app/login/oauth/authorize?") ||
-		!strings.Contains(u, "state=st") || !strings.Contains(u, challenge) {
+	if u, err := d.AuthorizeURL("st", other, "example.net"); err != nil || !strings.HasPrefix(u, "https://account.chief.app/login/oauth/authorize?") ||
+		!strings.Contains(u, "state=st") || !strings.Contains(u, challenge) || !strings.Contains(u, "%22identifier%22%3A%22example.net%22") {
 		t.Errorf("AuthorizeURL = %q, %v; want the challenge of the verifier", u, err)
 	}
 
 	zone, err := d.Zone(t.Context(), "code", "st", verifier, "example.org")
 	if err != nil || len(zone) != 1 || zone[0] != (dnszone.Record{Name: "example.org.", Type: dnszone.TypeA, TTL: 300, Data: "192.0.2.1"}) {
 		t.Errorf("Zone = %v, %v", zone, err)
+	}
+
+	// The token must be for the zone asked for: one for example.org does
+	// not read example.net.
+	if _, err := d.Zone(t.Context(), "code", "st", verifier, "example.net"); !errors.Is(err, provider.ErrAPI) || !strings.Contains(err.Error(), "token not limited to example.net") {
+		t.Errorf("token for another zone: %v; want ErrAPI", err)
 	}
 
 	if _, err := d.Zone(t.Context(), "code", "st", other, "example.org"); !errors.Is(err, provider.ErrUnauthorized) {
@@ -89,7 +95,10 @@ func TestDriver(t *testing.T) {
 		"code refused":   {func(c chief) { c["POST "+tokenURL] = reply{400, `{"error":"invalid_grant"}`} }, provider.ErrUnauthorized},
 		"zone elsewhere": {func(c chief) { c["GET "+list] = reply{404, `{"message":"Not found."}`} }, provider.ErrZoneNotFound},
 		"not hosted":     {func(c chief) { c["GET "+list] = reply{409, `{"message":"This domain does not use hosted DNS."}`} }, provider.ErrZoneNotFound},
-		"records fail":   {func(c chief) { delete(c, "GET "+list) }, provider.ErrAPI},
+		"other domain": {func(c chief) {
+			c["POST "+tokenURL] = reply{200, `{"access_token":"granted","token_type":"Bearer","authorization_details":[{"type":"domainchief:domain","identifier":"example.net"}]}`}
+		}, provider.ErrAPI},
+		"records fail": {func(c chief) { delete(c, "GET "+list) }, provider.ErrAPI},
 	} {
 		c := maps.Clone(ok)
 		tt.change(c)
