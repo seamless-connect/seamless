@@ -6,7 +6,7 @@ to the instances with the client's `Host` header.
 
 | Directory | Host name | Datum project |
 |---|---|---|
-| [`staging`](staging) | `connect.staging.seamlessconnect.org` | Seamless Connect (`org-hstbm/project-twczf`) |
+| [`staging`](staging) | `connect.staging.seamlessconnect.org`, `playground.staging.seamlessconnect.org` | Seamless Connect (`org-hstbm/project-twczf`) |
 
 CI publishes `ghcr.io/seamless-connect/seamlessd` from `main`, tagged
 `sha-<commit>` and `main`.

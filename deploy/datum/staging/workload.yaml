@@ -18,6 +18,8 @@ spec:
               env:
                 - name: SEAMLESS_CONNECT_URL
                   value: https://connect.staging.seamlessconnect.org
+                - name: SEAMLESS_PLAYGROUND_URL
+                  value: https://playground.staging.seamlessconnect.org
                 # Instances have IPv6 addresses only.
                 - name: SEAMLESS_ADDR
                   value: "[::]:8080"

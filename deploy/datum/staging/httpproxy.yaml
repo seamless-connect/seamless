@@ -7,6 +7,7 @@ metadata:
 spec:
   hostnames:
     - connect.staging.seamlessconnect.org
+    - playground.staging.seamlessconnect.org
   rules:
     # Plain HTTP is redirected to HTTPS. The edge sets x-forwarded-proto.
     - name: https-redirect

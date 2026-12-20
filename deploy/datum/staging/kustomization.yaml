@@ -21,4 +21,4 @@ resources:
 
 images:
   - name: ghcr.io/seamless-connect/seamlessd
-    newTag: sha-5f1f6cd
+    newTag: sha-a0d1404
