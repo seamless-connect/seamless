@@ -27,6 +27,7 @@ go get go.seamlessconnect.org/seamless
 | [`dc/spf`](dc/spf) | SPF terms, rules and the term-level merge of SPFM template records | In use |
 | [`dc/apply`](dc/apply) | Applies a template to a zone: variables, checks, conflict rules, record sharing, TTLs, SPF merging, redirects, signed requests | Passes its compliance cases that need no record ownership |
 | [`dc/discovery`](dc/discovery) | Finds a domain's DNS provider and its Domain Connect settings; asks whether it supports a template | In use |
+| [`registry`](registry) | Finds Domain Connect templates in an in-memory copy of the public Templates repository, which it checks for changes every 10 minutes | Not used yet |
 | [`provider`](provider) | Finds the DNS provider of a domain without Domain Connect: the one provider Seamless has a driver for whose name servers the domain uses | Not used yet |
 | [`provider/dnsimple`](provider/dnsimple) | DNSimple driver: checks that an account holds a zone and reads its records | Not used yet; writing records comes next |
 | `cmd/seamless` | CLI and MCP server | Planned |
