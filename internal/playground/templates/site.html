@@ -1,0 +1,10 @@
+{{define "site-name"}}Seamless Connect playground{{end}}
+{{define "site-tag"}}playground{{end}}
+{{define "site-home"}}/{{end}}
+{{define "nav"}}<nav class="tabs" aria-label="Playground">
+      <a{{if eq .Tab "checker"}} class="on" aria-current="page"{{end}} href="/">Domain checker</a>
+      {{if .FlowOn}}<a{{if eq .Tab "flow"}} class="on" aria-current="page"{{end}} href="/flow">Try the flow</a>
+      {{end}}<span class="soon">Templates <span class="pill">soon</span></span>
+      <a class="ext" href="https://seamlessconnect.org">Website</a>
+      <a class="btn btn-ghost btn-sm" href="https://github.com/seamless-connect/seamless">GitHub <span class="ar" aria-hidden="true">↗︎</span></a>
+    </nav>{{end}}

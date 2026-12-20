@@ -7,7 +7,10 @@ import (
 	"net/http"
 	"time"
 
+	"go.seamlessconnect.org/seamless/dc/apply"
 	"go.seamlessconnect.org/seamless/dc/discovery"
+	"go.seamlessconnect.org/seamless/internal/seal"
+	"go.seamlessconnect.org/seamless/provider"
 )
 
 // logLine holds what a handler notes for the log line of its request.
@@ -61,10 +64,7 @@ func (rec *statusRecorder) Unwrap() http.ResponseWriter { return rec.ResponseWri
 
 // errorKinds name the errors of Discover and Supported for the log. Their
 // messages are not logged: they hold the domain.
-var errorKinds = []struct {
-	err  error
-	kind string
-}{
+var errorKinds = []errKind{
 	{discovery.ErrInvalidInput, "invalid input"},
 	{discovery.ErrUnsupported, "critical property not understood"},
 	{discovery.ErrBlocked, "blocked"},
@@ -75,12 +75,16 @@ var errorKinds = []struct {
 }
 
 // errorKind returns the kind of err for the log, or "" for nil.
-func errorKind(err error) string {
+func errorKind(err error) string { return kind(err, errorKinds) }
+
+// kind returns the name of the first of kinds that err wraps, "other" when
+// none does, and "" for nil.
+func kind(err error, kinds []errKind) string {
 	if err == nil {
 		return ""
 	}
 
-	for _, k := range errorKinds {
+	for _, k := range kinds {
 		if errors.Is(err, k.err) {
 			return k.kind
 		}
@@ -88,3 +92,47 @@ func errorKind(err error) string {
 
 	return "other"
 }
+
+type errKind struct {
+	err  error
+	kind string
+}
+
+// claimKinds name the errors of package provider, from a Registry or a
+// driver.
+var claimKinds = []errKind{
+	{provider.ErrInvalidInput, "invalid input"},
+	{provider.ErrNoClaim, "no claim"},
+	{provider.ErrLookup, "lookup failed"},
+	{provider.ErrUnauthorized, "unauthorized"},
+	{provider.ErrZoneNotFound, "zone not found"},
+	{provider.ErrRateLimited, "rate limited"},
+	{provider.ErrAPI, "API failed"},
+}
+
+func claimKind(err error) string { return kind(err, claimKinds) }
+
+// applyKinds name the errors of apply.Template and of reading an apply
+// request.
+var applyKinds = []errKind{
+	{errQuery, "invalid query"},
+	{errCritical, "critical parameter"},
+	{apply.ErrTemplate, "invalid template"},
+	{apply.ErrInvalidData, "invalid data"},
+	{apply.ErrMissingParameter, "missing parameter"},
+	{apply.ErrHostRequired, "host required"},
+	{apply.ErrGroupID, "group id"},
+	{apply.ErrConflict, "conflict"},
+	{apply.ErrSignature, "signature"},
+	{apply.ErrUnsupported, "unsupported"},
+}
+
+func applyKind(err error) string { return kind(err, applyKinds) }
+
+// sealKinds name the errors of opening the flow cookie.
+var sealKinds = []errKind{
+	{seal.ErrExpired, "expired"},
+	{seal.ErrOpen, "does not open"},
+}
+
+func sealKind(err error) string { return kind(err, sealKinds) }

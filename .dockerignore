@@ -5,3 +5,5 @@
 !cmd/
 !dc/
 !internal/
+!provider/
+!registry/

@@ -2,7 +2,6 @@ package connect
 
 import (
 	"context"
-	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -20,18 +19,21 @@ import (
 // When the provider says it does not support the template, the user gets a
 // page that says so instead. When that question fails, the user is sent on
 // and the provider answers it.
+//
+// A domain without a provider of its own that a driver claims is applied
+// by the service itself (see applyOwn).
 func (s *server) apply(w http.ResponseWriter, r *http.Request) {
 	providerID, serviceID := r.PathValue("providerId"), r.PathValue("serviceId")
 	note(r, slog.String("providerId", providerID), slog.String("serviceId", serviceID))
 
 	if !grammar.ID(providerID) || !grammar.ID(serviceID) {
-		page(w, r, http.StatusBadRequest, "invalid link", "This link is not a valid Domain Connect link.")
+		s.page(w, r, http.StatusBadRequest, about{}, "invalid link", "This link doesn't work", "This is not a valid Domain Connect link.", nextBrokenLink)
 		return
 	}
 
 	domain, ok := queryDomain(r.URL.RawQuery)
 	if !ok {
-		page(w, r, http.StatusBadRequest, "invalid link", "This link is not a valid Domain Connect link: it needs one domain.")
+		s.page(w, r, http.StatusBadRequest, about{}, "invalid link", "This link doesn't work", "This Domain Connect link does not name one domain.", nextBrokenLink)
 		return
 	}
 
@@ -40,8 +42,15 @@ func (s *server) apply(w http.ResponseWriter, r *http.Request) {
 
 	p, err := s.discovery.Discover(ctx, domain)
 	if err != nil {
+		if c := s.claim(ctx, r, domain, err); c != nil {
+			s.applyOwn(ctx, w, r, c)
+
+			return
+		}
+
 		note(r, slog.String("error", errorKind(err)))
-		page(w, r, status(err), "no provider", "We could not find a DNS provider with Domain Connect for this domain.")
+		s.page(w, r, status(err), about{Domain: domain}, "no provider", "No DNS provider found",
+			"Seamless Connect could not find a DNS provider for this domain that it can connect to.", nextByHand)
 
 		return
 	}
@@ -49,15 +58,15 @@ func (s *server) apply(w http.ResponseWriter, r *http.Request) {
 	note(r, slog.String("dnsProvider", p.ProviderID))
 
 	if p.URLSyncUX == "" {
-		page(w, r, http.StatusNotFound, "no synchronous flow",
-			p.DisplayName()+" does not offer Domain Connect links for this domain.")
+		s.page(w, r, http.StatusNotFound, about{Domain: domain, Provider: p.DisplayName()}, "no synchronous flow", "No Domain Connect links",
+			p.DisplayName()+" does not offer Domain Connect links for this domain.", nextByHand)
 
 		return
 	}
 
 	if ok, err := s.discovery.Supported(ctx, p, providerID, serviceID); err == nil && !ok {
-		page(w, r, http.StatusNotFound, "template not supported",
-			p.DisplayName()+" does not support this service's Domain Connect template.")
+		s.page(w, r, http.StatusNotFound, about{Domain: domain, Provider: p.DisplayName()}, "template not supported", "Service not supported",
+			p.DisplayName()+" does not support this service's Domain Connect template.", nextByHand)
 
 		return
 	}
@@ -98,24 +107,4 @@ func queryDomain(raw string) (string, bool) {
 	}
 
 	return domain, n == 1
-}
-
-var pageTemplate = template.Must(template.New("page").Parse(`<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Seamless Connect</title>
-<p>{{.}}</p>
-<p>Return to the service you came from to try again or to set up your DNS by hand.</p>
-</html>
-`))
-
-// page answers a user agent with a short page and a status, and notes the
-// outcome for the log.
-func page(w http.ResponseWriter, r *http.Request, status int, outcome, message string) {
-	note(r, slog.String("outcome", outcome))
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = pageTemplate.Execute(w, message)
 }

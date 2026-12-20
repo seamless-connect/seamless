@@ -1,0 +1,55 @@
+{{template "top" .}}
+{{with .Flow}}
+<section class="band grid-backdrop">
+ <div class="frame hero">
+  <div class="hero-text">
+    <p class="eyebrow"><span class="idx">02</span>try the flow</p>
+    <h1>Connect a domain, end to end<em>.</em></h1>
+    <p class="idea">Start the flow a service would send you through, with the templates of an example service. You sign in at your DNS provider, and Seamless shows what the template would change in your domain's DNS.</p>
+  </div>
+  <ol class="steps">
+    <li><span class="i">01</span><span>Pick a template and enter a domain at {{.DNSProviders}}<small>Seamless finds the DNS provider by the domain's name servers{{if .TestDomains}}, or a sandbox test domain by its name{{end}}</small></span></li>
+    <li><span class="i">02</span><span>Sign in at your DNS provider<small>and give Seamless access to the account that holds the domain</small></span></li>
+    <li><span class="i">03</span><span>Review the changes<small>a read-only preview: nothing is changed yet</small></span></li>
+  </ol>
+ </div>
+</section>
+<section class="band" aria-label="Templates">
+ <div class="frame flows">
+  <form class="fcard" method="get" action="{{.Apply}}template1/apply">
+    <div class="top"><span>exampleservice.domainconnect.org / template1</span><span class="pill">2 records</span></div>
+    <h3>Stateless Hosting Primary</h3>
+    <p>Points the domain at a host with an A record, and adds a TXT record that starts with <code>shm:</code>.</p>
+    {{template "domain" (print "t1")}}
+    <div class="field">
+      <label for="t1-ip">IP address of the host <span class="tag">%IP%</span></label>
+      <input class="input" id="t1-ip" name="IP" type="text" value="192.0.2.10" autocomplete="off" spellcheck="false" maxlength="45" required>
+    </div>
+    <div class="field">
+      <label for="t1-text">Text of the TXT record <span class="tag">%RANDOMTEXT%</span></label>
+      <input class="input" id="t1-text" name="RANDOMTEXT" type="text" value="shm:seamless-playground" autocomplete="off" spellcheck="false" maxlength="255" required>
+    </div>
+    <button class="btn btn-pri" type="submit">Start <span class="ar" aria-hidden="true">→</span></button>
+  </form>
+  <form class="fcard" method="get" action="{{.Apply}}test-template/apply">
+    <div class="top"><span>exampleservice.domainconnect.org / test-template</span><span class="pill">1 record</span></div>
+    <h3>Test template</h3>
+    <p>Adds one TXT record, <code>testupdate</code>, at the domain. It takes no values.</p>
+    {{template "domain" (print "tt")}}
+    <button class="btn btn-pri" type="submit">Start <span class="ar" aria-hidden="true">→</span></button>
+  </form>
+ </div>
+</section>
+<section class="band band-paper band-soft" aria-label="About the example service">
+ <div class="frame strip lt">
+  <p><b>Safe on a real domain.</b> For now the flow stops at the preview and changes nothing. The templates come from the public Templates repository, like every template Seamless applies.</p>
+  <span class="pill">read-only</span>
+ </div>
+</section>
+{{end}}
+{{template "bottom" .}}
+
+{{define "domain"}}<div class="field">
+      <label for="{{.}}-domain">Domain</label>
+      <input class="input" id="{{.}}-domain" name="domain" type="text" placeholder="example.com" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="253" required>
+    </div>{{end}}

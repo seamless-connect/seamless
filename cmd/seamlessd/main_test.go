@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"go.seamlessconnect.org/seamless/internal/connect"
+	"go.seamlessconnect.org/seamless/internal/seal"
 )
 
 func TestRunConfig(t *testing.T) {
@@ -52,7 +55,7 @@ func TestRunConfig(t *testing.T) {
 func TestHandler(t *testing.T) {
 	var buf bytes.Buffer
 
-	h, err := newHandler(slog.New(slog.NewJSONHandler(&buf, nil)), "https://Connect.example.org/", "https://Playground.example.org/")
+	h, err := newHandler(slog.New(slog.NewJSONHandler(&buf, nil)), config{connectURL: "https://Connect.example.org/", playgroundURL: "https://Playground.example.org/"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +104,7 @@ func TestHandler(t *testing.T) {
 func TestHandlerWithoutPlayground(t *testing.T) {
 	var buf bytes.Buffer
 
-	h, err := newHandler(slog.New(slog.NewJSONHandler(&buf, nil)), "https://connect.example.org", "")
+	h, err := newHandler(slog.New(slog.NewJSONHandler(&buf, nil)), config{connectURL: "https://connect.example.org"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,5 +131,127 @@ func TestEnvOr(t *testing.T) {
 
 	if got := envOr("SEAMLESS_TEST", ":8080"); got != ":9000" {
 		t.Errorf("envOr set = %q", got)
+	}
+}
+
+// sessionKey is a session key for the tests, generated for each run.
+var sessionKey = newSessionKey()
+
+func newSessionKey() string {
+	key := make([]byte, seal.KeySize)
+	_, _ = rand.Read(key) // never fails
+
+	return base64.StdEncoding.EncodeToString(key)
+}
+
+func TestEnvConfig(t *testing.T) {
+	t.Setenv("SEAMLESS_TEST_DOMAINS", "true")
+	t.Setenv("SEAMLESS_SESSION_KEYS", sessionKey)
+	t.Setenv("SEAMLESS_DNSIMPLE_CLIENT_ID", "id")
+	t.Setenv("SEAMLESS_DNSIMPLE_CLIENT_SECRET", "secret")
+	t.Setenv("SEAMLESS_DNSIMPLE_SANDBOX", "true")
+
+	want := config{testDomains: true, sessionKeys: sessionKey, dnsimpleClientID: "id", dnsimpleClientSecret: "secret", dnsimpleSandbox: true}
+	if got := envConfig(); got != want {
+		t.Errorf("envConfig() = %+v", got)
+	}
+
+	t.Setenv("SEAMLESS_TEST_DOMAINS", "1")
+	t.Setenv("SEAMLESS_DNSIMPLE_SANDBOX", "yes")
+
+	if got := envConfig(); got.testDomains || got.dnsimpleSandbox {
+		t.Errorf("only \"true\" turns a switch on: %+v", got)
+	}
+}
+
+func TestDriverConfig(t *testing.T) {
+	ok := config{connectURL: "https://connect.example.org", sessionKeys: sessionKey, dnsimpleClientID: "id", dnsimpleClientSecret: "secret"}
+
+	for name, change := range map[string]func(c *config){
+		"secret without id": func(c *config) { c.dnsimpleClientID = "" },
+		"id without secret": func(c *config) { c.dnsimpleClientSecret = "" },
+		"no session keys":   func(c *config) { c.sessionKeys = "" },
+		"bad session key":   func(c *config) { c.sessionKeys = "c2hvcnQ=" },
+	} {
+		c := ok
+		change(&c)
+
+		if _, err := newHandler(slog.New(slog.DiscardHandler), c); !errors.Is(err, errDriver) {
+			t.Errorf("%s: %v; want errDriver", name, err)
+		}
+	}
+
+	if _, err := newHandler(slog.New(slog.DiscardHandler), ok); err != nil {
+		t.Errorf("a full configuration: %v", err)
+	}
+}
+
+func TestAddDrivers(t *testing.T) {
+	for _, testDomains := range []bool{false, true} {
+		var cc connect.Config
+
+		cfg := config{connectURL: "https://connect.example.org", sessionKeys: sessionKey, dnsimpleClientID: "id", dnsimpleClientSecret: "secret", testDomains: testDomains}
+		if err := addDrivers(&cc, cfg); err != nil {
+			t.Fatal(err)
+		}
+
+		if len(cc.Drivers) != 1 || cc.Drivers[0].RedirectURL() != "https://connect.example.org/oauth/dnsimple/callback" || cc.TestDomains != testDomains || cc.NameServers == nil || cc.Templates == nil || cc.Sessions == nil || cc.Resolver == nil {
+			t.Errorf("testDomains %v: %+v", testDomains, cc)
+		}
+	}
+}
+
+// TestHandlerWithDriver checks that a driver adds the sign-in callback and
+// the playground's flow page, and that the two can run on localhost.
+func TestHandlerWithDriver(t *testing.T) {
+	for _, urls := range [][2]string{
+		{"https://connect.example.org", "https://playground.example.org"},
+		{"http://localhost:8090", "http://127.0.0.1:8090"},
+		{"https://connect.example.org/", "https://playground.example.org/"},
+	} {
+		h, err := newHandler(slog.New(slog.DiscardHandler), config{
+			connectURL: urls[0], playgroundURL: urls[1], testDomains: true,
+			sessionKeys: sessionKey, dnsimpleClientID: "id", dnsimpleClientSecret: "secret", dnsimpleSandbox: true,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		dc, pg := strings.TrimSuffix(urls[0], "/"), strings.TrimSuffix(urls[1], "/")
+
+		for target, want := range map[string]string{
+			dc + "/oauth/dnsimple/callback?code=c&state=s": "This sign-in has expired",
+			pg + "/flow": `action="` + dc + `/sync/v2/domainTemplates/providers/exampleservice.domainconnect.org/services/template1/apply"`,
+		} {
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody))
+
+			if !strings.Contains(rec.Body.String(), want) {
+				t.Errorf("%s: %d, does not say %s", target, rec.Code, want)
+			}
+		}
+
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, pg+"/flow", http.NoBody))
+
+		if !strings.Contains(rec.Body.String(), "sandbox test domain") {
+			t.Errorf("%s/flow does not mention test domains", pg)
+		}
+
+		if !strings.Contains(rec.Body.String(), "enter a domain at DNSimple<small>") {
+			t.Errorf("%s/flow does not name DNSimple", pg)
+		}
+	}
+
+	h, err := newHandler(slog.New(slog.DiscardHandler), config{connectURL: "https://connect.example.org", playgroundURL: "https://playground.example.org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://playground.example.org/flow", http.NoBody))
+
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("/flow without a driver: %d; want 404", rec.Code)
 	}
 }
