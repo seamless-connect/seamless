@@ -493,7 +493,8 @@ func (s *server) openFlow(r *http.Request, driver string) (*flow, bool) {
 
 // zoneFailed answers with a page about a for an error of Driver.Zone.
 func (s *server) zoneFailed(w http.ResponseWriter, r *http.Request, a about, err error) {
-	note(r, slog.String("error", claimKind(err)))
+	// The detail says which call to the provider failed, and how.
+	note(r, slog.String("error", claimKind(err)), slog.String("errorDetail", redacted(err, a.Domain)))
 
 	switch {
 	case errors.Is(err, provider.ErrZoneNotFound):

@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -938,6 +939,10 @@ func TestOwnCallbackPages(t *testing.T) {
 			target: callback, want: http.StatusBadRequest, says: "Fake DNS did not accept the sign-in", kind: `"error":"unauthorized"`, zone: true},
 		{name: "provider failed", setup: func(f *ownFixture) { f.driver.err = dcprovider.ErrRateLimited },
 			target: callback, want: http.StatusBadGateway, says: "could not read the DNS of example.org at Fake DNS", kind: `"error":"rate limited"`, zone: true},
+		{name: "provider failed, in detail", setup: func(f *ownFixture) {
+			f.driver.err = fmt.Errorf("fake: records of EXAMPLE.org: %w: status 402", dcprovider.ErrAPI)
+		}, target: callback, want: http.StatusBadGateway, says: "could not read the DNS",
+			kind: `"error":"API failed","errorDetail":"fake: records of <domain>: provider: API request failed: status 402"`, zone: true},
 		{name: "template gone", setup: func(f *ownFixture) { delete(f.templates.byKey, "service.example/web") },
 			target: callback, want: http.StatusNotFound, says: "does not support this service", kind: `"outcome":"template not supported"`},
 	}
@@ -964,6 +969,10 @@ func TestOwnCallbackPages(t *testing.T) {
 
 			if tt.kind != "" && !strings.Contains(f.log.String(), tt.kind) {
 				t.Errorf("log lacks %s:\n%s", tt.kind, f.log)
+			}
+
+			if strings.Contains(strings.ToLower(f.log.String()), "example.org") {
+				t.Errorf("log holds the domain:\n%s", f.log)
 			}
 
 			if called := len(f.driver.asked) > 0; called != tt.zone {

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 
 	"go.seamlessconnect.org/seamless/dc/apply"
@@ -61,6 +63,34 @@ func (rec *statusRecorder) WriteHeader(status int) {
 
 // Unwrap lets an http.ResponseController reach the underlying writer.
 func (rec *statusRecorder) Unwrap() http.ResponseWriter { return rec.ResponseWriter }
+
+// maxDetail bounds the error message logged as a detail.
+const maxDetail = 500
+
+// redacted returns the message of err for the log, with every spelling of
+// domain in it, as given or in A-labels and in any case, replaced by
+// "<domain>", and cut to maxDetail bytes. Drivers name the domain in their
+// errors, and the log keeps no domains.
+func redacted(err error, domain string) string {
+	msg := err.Error()
+
+	names := []string{strings.TrimSuffix(domain, ".")}
+	if name, err := provider.ZoneName(domain); err == nil {
+		names = append(names, name)
+	}
+
+	for _, name := range names {
+		if name != "" {
+			msg = regexp.MustCompile("(?i)"+regexp.QuoteMeta(name)).ReplaceAllLiteralString(msg, "<domain>")
+		}
+	}
+
+	if len(msg) > maxDetail {
+		msg = strings.ToValidUTF8(msg[:maxDetail], "") + "..."
+	}
+
+	return msg
+}
 
 // errorKinds name the errors of Discover and Supported for the log. Their
 // messages are not logged: they hold the domain.
