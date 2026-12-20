@@ -1,25 +1,24 @@
+{{/* The layout of every page. A site defines "site-name", the end of each
+page title, "site-tag", the word beside the wordmark, "site-home", where
+the wordmark links to, and "nav", the header navigation, which gets the
+page's data. Pages get .Title and .NoIndex. */}}
 {{define "top"}}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · Seamless Connect playground</title>
+<title>{{.Title}} · {{template "site-name"}}</title>
 {{if .NoIndex}}<meta name="robots" content="noindex">
 {{end}}<link rel="preconnect" href="https://fonts.bunny.net">
 <link rel="stylesheet" href="https://fonts.bunny.net/css?family=inter-tight:400,500,600|jetbrains-mono:400,500,600&amp;display=swap">
-<link rel="stylesheet" href="{{asset "playground.css"}}">
+<link rel="stylesheet" href="{{asset "seamless.css"}}">
 <link rel="icon" href="{{asset "mark.svg"}}" type="image/svg+xml">
 </head>
 <body>
 <header class="band site-top">
   <div class="frame top-in">
-    <a class="brand" href="/"><span class="wm">seamless<span class="sl">/</span>connect</span><span class="tag">playground</span></a>
-    <nav class="tabs" aria-label="Playground">
-      <a class="on" href="/" aria-current="page">Domain checker</a>
-      <span class="soon">Templates <span class="pill">soon</span></span>
-      <a href="https://seamlessconnect.org">Website</a>
-      <a class="btn btn-ghost btn-sm" href="https://github.com/seamless-connect/seamless">GitHub <span class="ar" aria-hidden="true">↗︎</span></a>
-    </nav>
+    <a class="brand" href="{{template "site-home"}}"><span class="wm">seamless<span class="sl">/</span>connect</span><span class="tag">{{template "site-tag"}}</span></a>
+    {{template "nav" .}}
   </div>
 </header>
 <main>

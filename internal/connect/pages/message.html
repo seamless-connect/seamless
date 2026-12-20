@@ -1,0 +1,14 @@
+{{template "top" .}}
+<section class="band grid-backdrop notice">
+ <div class="frame">
+  <h1>{{.Heading}}<em>.</em></h1>
+  <p class="idea">{{.Message}}</p>
+  {{with .Facts}}
+  <dl class="facts boxed">
+    {{range .}}<div><dt>{{.Label}}</dt><dd>{{if .Code}}<code>{{.Value}}</code>{{else}}{{.Value}}{{end}}</dd></div>
+    {{end}}</dl>
+  {{end}}
+  <p class="idea next"><b>Your DNS has not changed.</b> {{.Next}}</p>
+ </div>
+</section>
+{{template "bottom" .}}

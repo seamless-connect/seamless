@@ -8,7 +8,8 @@ import (
 )
 
 // settings answers the settings end-point (draft-05 Section 7.2) with the
-// settings of the domain's own provider. Only urlSyncUX points here, so
+// settings of the domain's own provider, or with Seamless's own for a
+// domain without one that a driver claims (see ownSettings). Only urlSyncUX points here, so
 // that applies come through this service. Every other property is passed
 // on as received: urlAPI, so Service Providers ask the provider itself
 // whether it supports a template, urlAsyncUX, so the asynchronous flow
@@ -26,6 +27,12 @@ func (s *server) settings(w http.ResponseWriter, r *http.Request) {
 
 	p, err := s.discovery.Discover(ctx, r.PathValue("domain"))
 	if err != nil {
+		if c := s.claim(ctx, r, r.PathValue("domain"), err); c != nil {
+			s.ownSettings(w, c)
+
+			return
+		}
+
 		note(r, slog.String("error", errorKind(err)))
 		http.Error(w, http.StatusText(status(err)), status(err))
 

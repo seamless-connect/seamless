@@ -1,0 +1,47 @@
+{{template "top" .}}
+<section class="band grid-backdrop">
+ <div class="frame hero compact">
+  <p class="eyebrow"><span class="idx ar">→</span>dns change request</p>
+  <h1>Review the changes<em>.</em></h1>
+  <p class="idea">{{.Service}} wants to change the DNS of {{.Domain}}.{{if .Changes}} Check every record below before anything is applied.{{end}}</p>
+  <dl class="facts">
+    <div><dt>requested by</dt><dd>{{.Service}}<small>{{.ServiceProvider}}{{if .Verified}} · verified{{end}}</small></dd></div>
+    <div><dt>domain</dt><dd><code>{{.Domain}}</code></dd></div>
+    <div><dt>provider</dt><dd>{{.DNSProvider}}</dd></div>
+    <div><dt>access</dt><dd>Read once<small>None kept</small></dd></div>
+  </dl>
+ </div>
+</section>
+<section class="band band-paper" aria-labelledby="changes">
+ <div class="frame lt">
+  <div class="sec-head lt tight">
+    <h2 id="changes">{{with .Summary}}{{.}}{{else}}Nothing to change{{end}}.</h2>
+    <p class="body">{{if .Changes}}{{if .Apex}}@ is {{.Domain}}. {{end}}Every other record stays as it is.{{else}}{{.Domain}} already has every record {{.Service}} needs.{{end}}</p>
+  </div>
+  {{with .Changes}}
+  <div class="records">
+  <table class="rtable">
+    <thead><tr><th scope="col" class="c-change">Change</th><th scope="col" class="c-type">Type</th><th scope="col" class="c-name">Name</th><th scope="col">Current</th><th class="c-ar"></th><th scope="col">Proposed</th></tr></thead>
+    <tbody>
+    {{range .}}{{template "change" .}}
+    {{end}}</tbody>
+  </table>
+  </div>
+  {{end}}
+ </div>
+</section>
+<section class="band band-paper band-soft" aria-label="What happens next">
+ <div class="frame strip lt">
+  <div class="status">
+    <span class="pill">read-only</span>
+    <p>{{if .Changes}}<b>Nothing has changed yet.</b> Applying changes comes later; for now this is a preview.{{else}}<b>Nothing to apply.</b> Your DNS stays as it is.{{end}}{{if not .Return}} You can close this page.{{end}}</p>
+  </div>
+  {{with .Return}}<a class="btn btn-pri" href="{{.}}">Return to {{$.Service}} <span class="ar" aria-hidden="true">→</span></a>{{end}}
+ </div>
+</section>
+{{template "bottom" .}}
+
+{{define "change"}}<tr><td class="c-change"><span class="pill {{if eq .Kind "add"}}ok{{else if eq .Kind "remove"}}bad{{else}}warn{{end}}">{{.Kind}}</span></td><td class="c-type">{{.Type}}</td><td class="c-name">{{.Name}}</td>
+      {{- with .Current}}<td class="old">{{.Data}}{{with .TTL}}<span class="ttl">TTL {{.}}</span>{{end}}</td>{{else}}<td class="old none">none</td>{{end -}}
+      <td class="c-ar" aria-hidden="true">→</td>
+      {{- with .Proposed}}<td class="new">{{.Data}}{{with .TTL}}<span class="ttl">TTL {{.}}</span>{{end}}</td>{{else}}<td class="new none">none</td>{{end}}</tr>{{end}}

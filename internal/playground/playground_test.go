@@ -472,7 +472,7 @@ func TestWithoutNameServers(t *testing.T) {
 func TestHeaders(t *testing.T) {
 	h, _ := newServer(t, ready(), nil)
 
-	for _, target := range []string{"/", "/?domain=example.com", "/?domain=x", "/assets/playground.css", "/nope"} {
+	for _, target := range []string{"/", "/?domain=example.com", "/?domain=x", "/assets/seamless.css", "/nope"} {
 		rec := get(t, h, target)
 
 		for name, want := range map[string]string{
@@ -500,7 +500,7 @@ func TestAssets(t *testing.T) {
 
 	page := get(t, h, "/").Body.String()
 
-	for name, ctype := range map[string]string{"playground.css": "text/css; charset=utf-8", "mark.svg": "image/svg+xml"} {
+	for name, ctype := range map[string]string{"seamless.css": "text/css; charset=utf-8", "mark.svg": "image/svg+xml"} {
 		rec := get(t, h, "/assets/"+name)
 		etag := rec.Header().Get("ETag")
 

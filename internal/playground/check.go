@@ -93,7 +93,7 @@ type nameServers struct {
 func (s *server) checker(w http.ResponseWriter, r *http.Request) {
 	input := r.URL.Query().Get("domain")
 	if strings.TrimSpace(input) == "" {
-		s.render(w, r, http.StatusOK, "checker.html", page{Title: "Domain checker", Check: &check{}})
+		s.render(w, r, http.StatusOK, "checker.html", page{Title: "Domain checker", Tab: "checker", Check: &check{}})
 
 		return
 	}
@@ -104,14 +104,14 @@ func (s *server) checker(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		c.Problem = "Enter a domain name, such as example.com."
 		note(r, slog.String("outcome", "invalid input"))
-		s.render(w, r, http.StatusBadRequest, "checker.html", page{Title: "Domain checker", NoIndex: true, Check: c})
+		s.render(w, r, http.StatusBadRequest, "checker.html", page{Title: "Domain checker", Tab: "checker", NoIndex: true, Check: c})
 
 		return
 	}
 
 	c.Result = s.check(r.Context(), domain)
 	note(r, slog.String("outcome", c.Result.Outcome))
-	s.render(w, r, http.StatusOK, "checker.html", page{Title: "Domain checker", NoIndex: true, Check: c})
+	s.render(w, r, http.StatusOK, "checker.html", page{Title: "Domain checker", Tab: "checker", NoIndex: true, Check: c})
 }
 
 // zoneName returns the zone apex in input, in lower-case A-label form. It

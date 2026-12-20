@@ -4,7 +4,8 @@
 // [Provider] describes DNSimple for a [provider.Registry]. [OAuth] gets an
 // access token for the user's account, and a [Client] calls the API for
 // that account with it. For now the Client reads: it checks that the
-// account holds a zone and lists the zone's records.
+// account holds a zone and lists the zone's records. [Driver] puts them
+// together for one sign-in.
 package dnsimple
 
 import (

@@ -2,6 +2,7 @@ package connect_test
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -90,24 +91,26 @@ func TestApplyPages(t *testing.T) {
 		template *reply
 		want     int
 		says     string
+		// facts are the page's facts, as label=value, joined by "; ".
+		facts string
 	}{
 		{
-			name: "no query", target: applyPath, want: http.StatusBadRequest, says: "needs one domain",
+			name: "no query", target: applyPath, want: http.StatusBadRequest, says: "does not name one domain",
 		},
 		{
-			name: "no domain", target: applyPath + "?host=www", want: http.StatusBadRequest, says: "needs one domain",
+			name: "no domain", target: applyPath + "?host=www", want: http.StatusBadRequest, says: "does not name one domain",
 		},
 		{
 			name: "two domains", target: applyPath + "?domain=example.com&domain=example.net",
-			want: http.StatusBadRequest, says: "needs one domain",
+			want: http.StatusBadRequest, says: "does not name one domain",
 		},
 		{
 			name: "bad escape in the domain", target: applyPath + "?domain=example%zz.com",
-			want: http.StatusBadRequest, says: "needs one domain",
+			want: http.StatusBadRequest, says: "does not name one domain",
 		},
 		{
 			name: "escaped domain name twice", target: applyPath + "?domain=example.com&%64omain=example.net",
-			want: http.StatusBadRequest, says: "needs one domain",
+			want: http.StatusBadRequest, says: "does not name one domain",
 		},
 		{
 			name: "invalid id", target: "/sync/v2/domainTemplates/providers/service.example/services/w%20b/apply?domain=example.com",
@@ -115,30 +118,33 @@ func TestApplyPages(t *testing.T) {
 		},
 		{
 			name: "no provider", target: applyPath + "?domain=example.net", want: http.StatusNotFound,
-			says: "could not find a DNS provider",
+			says: "could not find a DNS provider", facts: "domain=<code>example.net</code>",
 		},
 		{
 			name: "invalid domain", target: applyPath + "?domain=com", want: http.StatusBadRequest,
-			says: "could not find a DNS provider",
+			says: "could not find a DNS provider", facts: "domain=<code>com</code>",
 		},
 		{
 			name: "provider failure", target: applyPath + "?domain=example.com", settings: &reply{500, ""},
-			want: http.StatusBadGateway, says: "could not find a DNS provider",
+			want: http.StatusBadGateway, says: "could not find a DNS provider", facts: "domain=<code>example.com</code>",
 		},
 		{
 			name: "no synchronous flow", target: applyPath + "?domain=example.com",
 			settings: &reply{200, `{"providerId": "dns.example.net", "providerName": "Example DNS", "urlAPI": "https://api.example.net/dc"}`},
 			want:     http.StatusNotFound, says: "Example DNS does not offer Domain Connect links",
+			facts: "domain=<code>example.com</code>; DNS provider=Example DNS",
 		},
 		{
 			name: "template not supported", target: applyPath + "?domain=example.com", template: &reply{404, ""},
 			want: http.StatusNotFound, says: "Example DNS Brand does not support this service",
+			facts: "domain=<code>example.com</code>; DNS provider=Example DNS Brand",
 		},
 		{
 			name: "name is escaped", target: applyPath + "?domain=example.com", template: &reply{404, ""},
 			settings: &reply{200, `{"providerId": "dns.example.net", "providerName": "<b>DNS</b>",
 				"urlSyncUX": "https://connect.example.net/sync", "urlAPI": "https://api.example.net/dc"}`},
 			want: http.StatusNotFound, says: "&lt;b&gt;DNS&lt;/b&gt; does not support",
+			facts: "domain=<code>example.com</code>; DNS provider=&lt;b&gt;DNS&lt;/b&gt;",
 		},
 	}
 
@@ -165,8 +171,24 @@ func TestApplyPages(t *testing.T) {
 			if ct := resp.Header().Get("Content-Type"); ct != "text/html; charset=utf-8" {
 				t.Errorf("Content-Type %q", ct)
 			}
+
+			if got := pageFacts(resp.Body.String()); got != tt.facts {
+				t.Errorf("facts %q; want %q", got, tt.facts)
+			}
 		})
 	}
+}
+
+var factRE = regexp.MustCompile(`<dt>(.*?)</dt><dd>(.*?)</dd>`)
+
+// pageFacts returns the facts of a page, as label=value, joined by "; ".
+func pageFacts(page string) string {
+	var facts []string
+	for _, m := range factRE.FindAllStringSubmatch(page, -1) {
+		facts = append(facts, m[1]+"="+m[2])
+	}
+
+	return strings.Join(facts, "; ")
 }
 
 func contains(list []string, s string) bool {

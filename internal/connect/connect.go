@@ -1,7 +1,9 @@
-// Package connect is the hosted Domain Connect endpoint. For now it is a
-// transparent hand-off proxy: a Service Provider uses it as the DNS
-// provider of any domain, and it finds the domain's own Domain Connect
-// provider (draft-05 Section 7) and sends the Service Provider there.
+// Package connect is the hosted Domain Connect endpoint. A Service Provider
+// uses it as the DNS provider of any domain.
+//
+// For a domain with a Domain Connect provider of its own (draft-05 Section
+// 7), it is a transparent hand-off proxy that sends the Service Provider
+// there:
 //
 //   - GET /v2/{domain}/settings answers with the provider's settings, with
 //     urlSyncUX pointing here.
@@ -10,12 +12,21 @@
 //     string exactly as received, so the provider verifies the signature
 //     itself (Section 8.3).
 //
-// The service keeps no state: every request discovers the provider anew.
+// For a domain without one, at a DNS provider Seamless has a [Driver] for,
+// the service is the Domain Connect provider itself, as seamlessconnect.org
+// (see own.go). For now it stops at a preview of the changes: it reads the
+// zone and changes nothing.
+//
+// The service keeps no state: every request discovers the provider anew,
+// and a sign-in at a DNS provider keeps its state in a sealed cookie.
 package connect
 
 import (
+	"context"
+	"embed"
 	"errors"
 	"fmt"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -23,6 +34,12 @@ import (
 	"time"
 
 	"go.seamlessconnect.org/seamless/dc/discovery"
+	"go.seamlessconnect.org/seamless/dc/dnszone"
+	"go.seamlessconnect.org/seamless/dc/signature"
+	dctemplate "go.seamlessconnect.org/seamless/dc/template"
+	"go.seamlessconnect.org/seamless/internal/seal"
+	"go.seamlessconnect.org/seamless/internal/ui"
+	"go.seamlessconnect.org/seamless/provider"
 )
 
 // UserAgent is sent with every request the service makes. A request that
@@ -44,6 +61,8 @@ var ErrConfig = errors.New("connect: invalid configuration")
 type Config struct {
 	// BaseURL is the public https URL of the service, such as
 	// https://connect.seamlessconnect.org, without a query or fragment.
+	// For local development it may be http on localhost, 127.0.0.1 or
+	// [::1].
 	BaseURL string
 	// Discovery finds the domain's own provider. Its HTTP client should
 	// come from [HTTPClient].
@@ -51,18 +70,76 @@ type Config struct {
 	// Logger logs one line per request, without the domain or the query
 	// string. nil discards the lines.
 	Logger *slog.Logger
+
+	// Drivers are the DNS providers where Seamless is the Domain Connect
+	// provider itself, for domains without one of their own. Empty leaves
+	// those domains out, and the fields below are not used.
+	Drivers []Driver
+	// NameServers looks up the name servers of a domain, to find its
+	// driver.
+	NameServers provider.Resolver
+	// TestDomains also finds the driver of a test domain by its name (see
+	// [provider.Registry.WithTestDomains]), for testing against a
+	// provider's sandbox. Never in production.
+	TestDomains bool
+	// Templates finds the templates Seamless applies itself.
+	Templates Templates
+	// Sessions seals the state of a sign-in at a DNS provider into a
+	// cookie.
+	Sessions *seal.Box
+	// Resolver looks up the public key of a signed apply request.
+	Resolver signature.Resolver
+	// Now returns the current time. It defaults to time.Now.
+	Now func() time.Time
 }
+
+// Driver is how Seamless works with one DNS provider's API.
+type Driver interface {
+	// Provider describes the DNS provider.
+	Provider() provider.Provider
+	// RedirectURL is where the provider sends the user back after they
+	// sign in: the CallbackURL of BaseURL and the provider's ID.
+	RedirectURL() string
+	// AuthorizeURL returns the page where the user signs in at the
+	// provider and lets Seamless at their account. The provider sends them
+	// back to RedirectURL with state and a code, or an error parameter.
+	AuthorizeURL(state string) (string, error)
+	// Zone trades the code that came back with state for access to the
+	// user's account, checks that the account holds zone, and returns its
+	// records. Errors wrap those of package provider.
+	Zone(ctx context.Context, code, state, zone string) ([]dnszone.Record, error)
+}
+
+// CallbackURL returns the URL where the DNS provider with the ID
+// providerID sends the user back to the service at baseURL, after they
+// sign in: the redirect URL its driver registers at the provider.
+func CallbackURL(baseURL, providerID string) string {
+	return strings.TrimSuffix(baseURL, "/") + "/oauth/" + providerID + "/callback"
+}
+
+// Templates finds templates. A *registry.Client implements it; its errors
+// tell an unknown template from a failed lookup.
+type Templates interface {
+	Template(ctx context.Context, providerID, serviceID string) (*dctemplate.Template, error)
+}
+
+//go:embed pages/*.html
+var pageFiles embed.FS
 
 type server struct {
 	base      string
+	secure    bool // base is https
 	discovery *discovery.Client
 	log       *slog.Logger
+	pages     *template.Template
+	assets    *ui.Assets
+	own       *own // nil without drivers
 }
 
 // New returns the service's HTTP handler.
 func New(cfg Config) (http.Handler, error) {
 	u, err := url.Parse(cfg.BaseURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || strings.ContainsAny(cfg.BaseURL, "?#") || u.User != nil {
+	if err != nil || !webScheme(u) || u.Host == "" || strings.ContainsAny(cfg.BaseURL, "?#") || u.User != nil {
 		return nil, fmt.Errorf("%w: BaseURL %q is not an https URL", ErrConfig, cfg.BaseURL)
 	}
 
@@ -70,14 +147,33 @@ func New(cfg Config) (http.Handler, error) {
 		return nil, fmt.Errorf("%w: no Discovery client", ErrConfig)
 	}
 
+	assets, err := ui.LoadAssets()
+	if err != nil {
+		return nil, err
+	}
+
+	pages, err := assets.Parse(pageFiles, "pages/*.html")
+	if err != nil {
+		return nil, err
+	}
+
 	s := &server{
 		base:      strings.TrimSuffix(cfg.BaseURL, "/"),
+		secure:    u.Scheme == "https",
 		discovery: cfg.Discovery,
 		log:       cfg.Logger,
+		pages:     pages,
+		assets:    assets,
 	}
 
 	if s.log == nil {
 		s.log = slog.New(slog.DiscardHandler)
+	}
+
+	if len(cfg.Drivers) > 0 {
+		if s.own, err = newOwn(cfg, s.base); err != nil {
+			return nil, err
+		}
 	}
 
 	const template = "/v2/domainTemplates/providers/{providerId}/services/{serviceId}"
@@ -85,8 +181,32 @@ func New(cfg Config) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v2/{domain}/settings", s.settings)
 	mux.HandleFunc("GET /sync"+template+"/apply", s.apply)
+	mux.HandleFunc("GET /assets/{name}", s.asset)
 
-	return s.logRequests(mux), nil
+	if s.own != nil {
+		mux.HandleFunc("GET "+template, s.supported)
+		mux.HandleFunc("GET /oauth/{driver}/callback", s.callback)
+	}
+
+	return s.logRequests(ui.Headers(ui.CSP(), mux)), nil
+}
+
+// webScheme reports whether u is https, or http on the local machine, for
+// development.
+func webScheme(u *url.URL) bool {
+	if u.Scheme == "http" {
+		h := u.Hostname()
+
+		return h == "localhost" || h == "127.0.0.1" || h == "::1"
+	}
+
+	return u.Scheme == "https"
+}
+
+func (s *server) asset(w http.ResponseWriter, r *http.Request) {
+	if !s.assets.Serve(w, r, r.PathValue("name")) {
+		http.NotFound(w, r)
+	}
 }
 
 // HTTPClient returns the client for Config.Discovery: one from
