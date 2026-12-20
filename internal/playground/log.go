@@ -20,8 +20,8 @@ func note(r *http.Request, attrs ...slog.Attr) {
 }
 
 // logRequests logs one line per request: the route pattern, the status, the
-// duration and what the handler noted. The query string is not logged: it
-// holds the domain.
+// duration and what the handler noted. It leaves out the query string,
+// which holds the domain.
 func (s *server) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()

@@ -1,5 +1,7 @@
-/* Seamless Connect design system v1.0: ink and paper bands, a 40px grid,
-   mono for anything technical, iris for the one action per view. */
+/* Seamless Connect design system v1.0, laid out like seamlessconnect.org:
+   full-width ink and paper bands around one framed column, the 40px grid
+   behind the hero only, mono for anything technical, iris for the one
+   action per view. */
 :root {
   --ink: #090c10; --ink-2: #0f141a; --ink-3: #151b23; --line-d: #1f2731; --line-d2: #2a3440;
   --text-d: #e9edf2; --mute-d: #8c97a6; --dim-d: #5d6877;
@@ -16,37 +18,45 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   font-family: var(--sans); background: var(--ink); color: var(--text-d);
   -webkit-font-smoothing: antialiased; min-height: 100vh; display: flex; flex-direction: column;
-  background-image: linear-gradient(var(--line-d) 1px, transparent 1px), linear-gradient(90deg, var(--line-d) 1px, transparent 1px);
-  background-size: 40px 40px;
 }
 a { color: inherit; text-decoration: none; }
 code { font-family: var(--mono); font-size: .88em; }
-.defs { position: absolute; width: 0; height: 0; }
 
-.wrap { width: 100%; max-width: 1120px; margin: 0 auto; border-left: 1px solid var(--line-d2); border-right: 1px solid var(--line-d2); background: var(--ink); }
-main > section { border-bottom: 1px solid var(--line-d2); }
+/* Layout: bands span the page; the frame is the 1120px column with side
+   rules, which line up from header to footer. */
+.band { border-bottom: 1px solid var(--line-d); }
+.band-paper { background: var(--paper); color: var(--text); border-bottom-color: var(--line); }
+.frame { width: min(1120px, calc(100% - 32px)); margin-inline: auto; border-inline: 1px solid var(--line-d); }
+.band-paper > .frame { border-color: var(--line); }
+.grid-backdrop {
+  background:
+    linear-gradient(var(--line-d) 1px, transparent 1px) 0 0 / 40px 40px,
+    linear-gradient(90deg, var(--line-d) 1px, transparent 1px) 0 0 / 40px 40px,
+    var(--ink);
+}
+/* Inside the frame the grid fades behind the text, with one iris glow. */
+.grid-backdrop > .frame {
+  background:
+    radial-gradient(ellipse 60% 90% at 100% 0%, rgba(155, 140, 255, .10), transparent 60%),
+    radial-gradient(ellipse 70% 60% at 30% 40%, rgba(9, 12, 16, .92), rgba(9, 12, 16, .55));
+}
 
-/* Logo: the Seamline mark and the wordmark. */
-.mk { --a: var(--text-d); --b: var(--iris); --gap: var(--ink); --gw: .9; display: block; }
-.mk-a { fill: var(--a); }
-.mk-b { fill: var(--b); }
-.mk-gap { fill: none; stroke: var(--gap); stroke-width: var(--gw); }
+/* Wordmark. */
 .wm { font-weight: 600; letter-spacing: -.4px; line-height: 1; color: var(--text-d); display: inline-flex; align-items: baseline; font-size: 18px; }
 .wm .sl { font-family: var(--mono); font-weight: 500; color: var(--iris); margin: 0 2px; letter-spacing: 0; font-size: .92em; }
 
 /* Header and footer. */
-.site-top .wrap { border-bottom: 1px solid var(--line-d2); }
-.top-in { display: flex; align-items: center; gap: 32px; height: 64px; padding: 0 var(--gutter); }
-.brand { display: flex; align-items: center; gap: 10px; }
-.brand .mk { width: 22px; height: 22px; --gw: 1; }
-.brand .tag { margin-left: 6px; }
-.tabs { display: flex; gap: 24px; height: 100%; flex: 1; font-family: var(--mono); font-size: 12px; color: var(--mute-d); }
-.tabs > * { display: flex; align-items: center; gap: 8px; height: 100%; }
-.tabs .on { color: var(--text-d); box-shadow: inset 0 -1px 0 var(--iris); }
-.tabs a:hover { color: var(--text-d); }
-.foot { margin-top: auto; padding-top: 96px; }
-.foot .wrap { border-top: 1px solid var(--line-d2); }
-.foot-in { display: flex; align-items: center; gap: 32px; padding: 32px var(--gutter); }
+.top-in { display: flex; align-items: center; gap: 32px; min-height: 64px; padding: 0 24px; }
+.brand { display: flex; align-items: baseline; gap: 12px; }
+.tabs { display: flex; align-items: center; justify-content: flex-end; gap: 28px; flex: 1; font-size: 14px; color: var(--mute-d); }
+.tabs > * { display: flex; align-items: center; gap: 8px; }
+.tabs .on, .tabs a:hover { color: var(--text-d); }
+main { flex: 1; display: flex; flex-direction: column; }
+/* The fill band carries the side rules down to the footer on tall screens. */
+.fill { flex: 1; display: flex; border-bottom: 0; }
+.fill > .frame { flex-basis: auto; }
+.foot { border-top: 1px solid var(--line-d); border-bottom: 0; }
+.foot-in { display: flex; align-items: center; gap: 32px; padding: 40px var(--gutter); }
 .foot-in p { flex: 1; font-size: 14px; line-height: 1.5; color: var(--mute-d); }
 
 /* Type. */
@@ -59,12 +69,7 @@ main > section { border-bottom: 1px solid var(--line-d2); }
 
 /* Hero, on the grid with one iris glow. */
 .hero {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: end; padding: 88px var(--gutter) 72px;
-  background:
-    radial-gradient(ellipse 60% 90% at 100% 0%, rgba(155, 140, 255, .10), transparent 60%),
-    linear-gradient(var(--line-d) 1px, transparent 1px) 0 0 / 40px 40px,
-    linear-gradient(90deg, var(--line-d) 1px, transparent 1px) 0 0 / 40px 40px,
-    var(--ink);
+  display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: end; padding: 88px var(--gutter) 80px;
 }
 .hero h1 { font-size: 64px; line-height: 1; letter-spacing: -2.6px; font-weight: 600; margin-top: 28px; }
 .hero h1 em { font-style: normal; color: var(--iris); }
@@ -76,7 +81,7 @@ main > section { border-bottom: 1px solid var(--line-d2); }
   display: inline-flex; align-items: center; gap: 10px; height: 44px; padding: 0 18px; border-radius: 6px; border: 0;
   font: 600 15px/1 var(--sans); letter-spacing: -.1px; white-space: nowrap; cursor: pointer;
 }
-.btn .ar, .tlink .ar { font-family: var(--mono); font-weight: 500; }
+.ar { font-family: var(--sans); font-weight: 500; line-height: 1; }
 .btn-pri { background: var(--iris); color: var(--iris-ink); }
 .btn-pri:hover { background: #b3a8ff; }
 .btn-ghost { border: 1px solid var(--line-d2); color: var(--text-d); background: transparent; }
@@ -112,14 +117,25 @@ main > section { border-bottom: 1px solid var(--line-d2); }
 
 /* Result: a paper head, then paper and ink cells. */
 .sec-head { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; padding: 72px var(--gutter) 40px; align-items: end; }
-.sec-head.lt { background: var(--paper); color: var(--text); }
 .sec-head h2 { font-size: 42px; line-height: 1.06; letter-spacing: -1.3px; font-weight: 600; margin-top: 20px; }
 .sec-head p.body { font-size: 16px; line-height: 1.6; color: var(--mute); max-width: 440px; overflow-wrap: anywhere; }
-.cmp { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--line); }
+.cmp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line); }
+.cell + .cell { background: var(--ink); color: var(--text-d); }
 .cell { padding: 28px 40px 40px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .cell:first-child { padding-left: var(--gutter); }
 .cell.lt { background: var(--paper); color: var(--text); }
 
+/* Intro: two columns on paper, then a soft strip. */
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.col { padding: 96px var(--gutter); min-width: 0; }
+.col + .col { border-left: 1px solid var(--line); }
+.col .list { margin-top: 24px; }
+.display { margin-top: 20px; font-size: 42px; line-height: 1.06; letter-spacing: -1.3px; font-weight: 600; text-wrap: balance; }
+.body { margin-top: 20px; max-width: 460px; font-size: 16px; line-height: 1.6; color: var(--mute); }
+.band-soft { background: var(--paper-2); }
+.strip { display: flex; align-items: center; justify-content: space-between; gap: 32px; padding: 32px var(--gutter); }
+.strip p { max-width: 720px; font-size: 14px; line-height: 1.55; color: var(--mute); }
+.strip b { color: var(--text); font-weight: 600; }
 .list { list-style: none; border-top: 1px solid var(--text); }
 .list li { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 12px; min-height: 60px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 16px; font-weight: 500; }
 .list li > span:nth-child(2) { min-width: 0; }
@@ -141,15 +157,19 @@ pre .k { color: #8fb7ff; } pre .s { color: #b3a8ff; } pre .n { color: #f0b37e; }
 
 @media (max-width: 900px) {
   :root { --gutter: 24px; }
-  .hero, .sec-head, .cmp { grid-template-columns: 1fr; gap: 32px; }
+  .hero, .sec-head, .cmp, .split { grid-template-columns: 1fr; gap: 32px; }
+  .split { gap: 0; }
+  .col { padding: 56px var(--gutter); }
+  .col + .col { border-left: 0; border-top: 1px solid var(--line); }
+  .display { font-size: 32px; letter-spacing: -1px; }
+  .strip { flex-direction: column; align-items: flex-start; gap: 16px; }
   .hero { padding: 56px var(--gutter) 48px; }
   .hero h1 { font-size: 44px; letter-spacing: -1.6px; }
   .sec-head { padding: 48px var(--gutter) 32px; }
   .sec-head h2 { font-size: 32px; letter-spacing: -1px; }
   .cell, .cell:first-child { padding: 24px var(--gutter) 32px; }
-  .top-in { gap: 16px; padding: 0 var(--gutter); }
-  .top-in .btn, .brand .tag { display: none; }
-  .tabs { justify-content: flex-end; }
+  .top-in { gap: 16px; padding: 0 16px; }
+  .brand .tag, .tabs .soon { display: none; }
   .foot-in { flex-direction: column; align-items: flex-start; gap: 16px; }
 }
 
@@ -157,5 +177,5 @@ pre .k { color: #8fb7ff; } pre .s { color: #b3a8ff; } pre .n { color: #f0b37e; }
   .check { flex-direction: column; align-items: stretch; }
   .check .btn { margin-top: 0; justify-content: center; }
   .methods { grid-template-columns: 1fr; }
-  .tabs > span { display: none; }
+  .tabs .btn { display: none; }
 }

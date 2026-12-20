@@ -1,10 +1,11 @@
 {{template "top" .}}
 {{with .Check}}
-<section class="hero">
+<section class="band grid-backdrop">
+ <div class="frame hero">
   <div class="hero-text">
     <p class="eyebrow"><span class="idx">01</span>domain checker</p>
     <h1>Check a domain<em>.</em></h1>
-    <p class="idea"><b>See whether a domain can be connected.</b> The checker looks up its Domain Connect record and its DNS provider's settings, and shows how Seamless would connect it.</p>
+    <p class="idea"><b>Find out if Seamless can connect a domain.</b> The checker reads the domain's Domain Connect record, fetches its DNS provider's settings and shows every lookup it made.</p>
   </div>
   <form class="check" method="get" action="/" role="search">
     <div class="field">
@@ -12,16 +13,18 @@
       <input class="input{{if .Problem}} error{{end}}" id="domain" name="domain" type="text" value="{{.Input}}" placeholder="example.com" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300"{{if not .Input}} autofocus{{end}}{{if .Problem}} aria-invalid="true" aria-describedby="domain-hint"{{end}}>
       {{if .Problem}}<span class="hint err" id="domain-hint">{{.Problem}}</span>{{else}}<span class="hint" id="domain-hint">the domain you registered, not a subdomain</span>{{end}}
     </div>
-    <button class="btn btn-pri" type="submit">Check domain <span class="ar">→</span></button>
+    <button class="btn btn-pri" type="submit">Check domain <span class="ar" aria-hidden="true">→</span></button>
   </form>
+ </div>
 </section>
-{{with .Result}}{{template "result" .}}{{end}}
+{{with .Result}}{{template "result" .}}{{else}}{{template "intro"}}{{end}}
 {{end}}
 {{template "bottom" .}}
 
 {{define "result"}}
 {{$s := .Settings}}
-<section class="result" aria-labelledby="verdict">
+<section class="band band-paper result" aria-labelledby="verdict">
+ <div class="frame">
   <div class="sec-head lt">
     <div>
       <p class="eyebrow"><span class="idx">02</span>{{.Domain}}</p>
@@ -56,7 +59,7 @@
         </li>
         <li>
           <span class="i">05</span>
-          <span>Asynchronous flow<small>Seamless passes it on as it is</small></span>
+          <span>Asynchronous flow<small>Seamless passes it on unchanged</small></span>
           {{if .Async}}<span class="pill">offered</span>{{else}}<span class="pill">not offered</span>{{end}}
         </li>
         {{end}}
@@ -99,9 +102,37 @@
       </div>
     </div>
   </div>
+ </div>
+</section>
+{{end}}
+
+{{define "intro"}}
+<section class="band band-paper" aria-labelledby="how">
+ <div class="frame split lt">
+  <div class="col">
+    <p class="eyebrow"><span class="idx">02</span>how it works</p>
+    <h2 class="display" id="how">The lookups a service makes before it connects a domain.</h2>
+    <p class="body">To change a domain's DNS for someone, a service first has to find the domain's DNS provider. Domain Connect puts the answer in DNS. The checker goes through each step and shows where it stops.</p>
+  </div>
+  <div class="col">
+    <p class="eyebrow"><span class="idx ar">→</span>what the checker looks at</p>
+    <ol class="list">
+      <li><span class="i">01</span><span><code>_domainconnect</code> record<small>a TXT record that names the DNS provider's Domain Connect service</small></span><span></span></li>
+      <li><span class="i">02</span><span>Settings<small>the provider's answer for the domain: who it is and which flows it offers</small></span><span></span></li>
+      <li><span class="i">03</span><span>Synchronous flow<small>where Seamless sends people to approve a change</small></span><span></span></li>
+      <li><span class="i">04</span><span>Name servers<small>compared with the provider's list, to catch a record left behind</small></span><span></span></li>
+    </ol>
+  </div>
+ </div>
+</section>
+<section class="band band-paper band-soft" aria-label="Planned">
+ <div class="frame strip lt">
+  <p><b>Next in the playground.</b> Seamless drivers, for DNS providers without Domain Connect, will show up here as a second way to connect. After that, a way to try your own templates before they are accepted.</p>
+  <span class="pill">planned</span>
+ </div>
 </section>
 {{end}}
 
 {{define "verdict"}}{{if eq .Outcome "ready"}}Ready for Domain Connect.{{else if eq .Outcome "no-sync"}}Domain Connect, without the synchronous flow.{{else if eq .Outcome "no-record"}}No Domain Connect yet.{{else if eq .Outcome "zone"}}The record points elsewhere.{{else if eq .Outcome "crit"}}The settings need a feature Seamless lacks.{{else if eq .Outcome "lookup"}}The DNS lookup failed.{{else}}The DNS provider did not answer.{{end}}{{end}}
 
-{{define "lede"}}{{if eq .Outcome "ready"}}{{.Settings.DisplayName}} runs Domain Connect for {{.Domain}}, with the synchronous flow. Seamless can hand users off to it today.{{else if eq .Outcome "no-sync"}}{{.Settings.DisplayName}} runs Domain Connect for {{.Domain}}, but does not offer the synchronous flow for it, so Seamless cannot hand users off yet.{{else if eq .Outcome "no-record"}}{{.Domain}} has no valid <code>_domainconnect</code> record, so its DNS provider does not offer Domain Connect for it.{{else if eq .Outcome "zone"}}The DNS provider that the <code>_domainconnect</code> record names says it does not hold {{.Domain}}. The record may be left over from an earlier DNS provider.{{else if eq .Outcome "crit"}}The DNS provider marks a setting as critical that Seamless does not support yet, so Seamless cannot use its settings.{{else if eq .Outcome "lookup"}}The <code>_domainconnect</code> record could not be looked up. Try again in a moment.{{else}}The settings could not be fetched, or were not valid. Try again later, or ask the DNS provider.{{end}}{{end}}
+{{define "lede"}}{{if eq .Outcome "ready"}}{{.Settings.DisplayName}} runs Domain Connect for {{.Domain}}, with the synchronous flow. Seamless can hand users off to it today.{{else if eq .Outcome "no-sync"}}{{.Settings.DisplayName}} runs Domain Connect for {{.Domain}}, but does not offer the synchronous flow for it, so Seamless cannot hand users off yet.{{else if eq .Outcome "no-record"}}{{.Domain}} has no valid <code>_domainconnect</code> record, so its DNS provider does not offer Domain Connect for it.{{else if eq .Outcome "zone"}}The DNS provider that the <code>_domainconnect</code> record names says it does not hold {{.Domain}}. The record is probably left over from an earlier DNS provider.{{else if eq .Outcome "crit"}}The provider marks a property as critical that Seamless doesn't support yet. Until it does, Seamless can't use these settings.{{else if eq .Outcome "lookup"}}Looking up the <code>_domainconnect</code> record failed, either on our side or at the domain's name servers. Try again in a moment.{{else}}Seamless couldn't fetch the provider's settings, or the settings weren't valid. Try again later. If it keeps failing, the DNS provider has to fix it.{{end}}{{end}}

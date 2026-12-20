@@ -7,8 +7,9 @@
 //     settings and the flows the provider offers, and how Seamless would
 //     connect it.
 //
-// The pages are rendered on the server and need no script. They set no
-// cookies and load nothing from other hosts.
+// The server renders the pages, so they need no script. They set no cookies.
+// The only other host they load from is Bunny Fonts, for the fonts, which
+// gets no referrer.
 package playground
 
 import (
@@ -50,9 +51,10 @@ var templateFiles embed.FS
 //go:embed assets
 var assetFiles embed.FS
 
-// csp allows the page its own stylesheet, images and fonts, and nothing
-// else: no script, no other host, no framing.
-const csp = "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; " +
+// csp allows the page its own stylesheet and images, and the fonts of Bunny
+// Fonts, and nothing else: no script, no other host, no framing.
+const csp = "default-src 'none'; style-src 'self' https://fonts.bunny.net; img-src 'self'; " +
+	"font-src 'self' https://fonts.bunny.net; " +
 	"form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 type server struct {
@@ -150,8 +152,8 @@ type asset struct {
 	version string // a hash of body, for the URL and the ETag
 }
 
-// contentTypes are the types of the assets, by extension. The system's MIME
-// table is not used: the image that runs seamlessd has none.
+// contentTypes are the types of the assets, by extension. The playground
+// does not use the system's MIME table, because the seamlessd image has none.
 var contentTypes = map[string]string{
 	".css":   "text/css; charset=utf-8",
 	".svg":   "image/svg+xml",

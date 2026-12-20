@@ -159,7 +159,7 @@ func TestChecker(t *testing.T) {
 			world:  ready,
 			target: "/",
 			status: 200,
-			want:   []string{"Check a domain", `name="domain"`, " autofocus"},
+			want:   []string{"Check a domain", `name="domain"`, " autofocus", "what the checker looks at", "Next in the playground."},
 			not:    []string{`class="result"`, "noindex"},
 		},
 		{
@@ -191,7 +191,7 @@ func TestChecker(t *testing.T) {
 				`<meta name="robots" content="noindex">`,
 				`<span class="p">$</span> curl &#39;https://dc.example.net/v2/example.com/settings&#39;`,
 			},
-			not: []string{"autofocus"},
+			not: []string{"autofocus", "what the checker looks at"},
 		},
 		{
 			name:   "URL pasted",
@@ -476,7 +476,7 @@ func TestHeaders(t *testing.T) {
 		rec := get(t, h, target)
 
 		for name, want := range map[string]string{
-			"Content-Security-Policy": "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+			"Content-Security-Policy": "default-src 'none'; style-src 'self' https://fonts.bunny.net; img-src 'self'; font-src 'self' https://fonts.bunny.net; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 			"X-Content-Type-Options":  "nosniff",
 			"Referrer-Policy":         "no-referrer",
 		} {

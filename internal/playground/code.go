@@ -16,7 +16,7 @@ type token struct {
 
 // SettingsJSON returns the settings as indented JSON lines, split into
 // tokens to color: the defined properties in draft-05 order, then the
-// others sorted by name. Values longer than maxShown are shortened.
+// others sorted by name. It shortens values longer than maxShown.
 func (r *result) SettingsJSON() [][]token {
 	s := r.Settings
 	if s == nil {

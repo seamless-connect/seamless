@@ -5,42 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · Seamless Connect playground</title>
 {{if .NoIndex}}<meta name="robots" content="noindex">
-{{end}}<link rel="stylesheet" href="{{asset "playground.css"}}">
+{{end}}<link rel="preconnect" href="https://fonts.bunny.net">
+<link rel="stylesheet" href="https://fonts.bunny.net/css?family=inter-tight:400,500,600|jetbrains-mono:400,500,600&amp;display=swap">
+<link rel="stylesheet" href="{{asset "playground.css"}}">
 <link rel="icon" href="{{asset "mark.svg"}}" type="image/svg+xml">
 </head>
 <body>
-<svg class="defs" aria-hidden="true">
-  <defs>
-    <clipPath id="sq"><rect width="16" height="16" rx="1.25"/></clipPath>
-    <symbol id="seamline" viewBox="0 0 16 16">
-      <g clip-path="url(#sq)">
-        <path class="mk-a" d="M0 0H16V4H6A2 2 0 0 0 6 8H10A2 2 0 0 1 10 12H0Z"/>
-        <path class="mk-b" d="M16 4V16H0V12H10A2 2 0 0 0 10 8H6A2 2 0 0 1 6 4Z"/>
-        <path class="mk-gap" d="M16 4H6A2 2 0 0 0 6 8H10A2 2 0 0 1 10 12H0"/>
-      </g>
-    </symbol>
-  </defs>
-</svg>
-<header class="site-top">
-  <div class="wrap top-in">
-    <a class="brand" href="/"><svg class="mk" aria-hidden="true"><use href="#seamline"/></svg><span class="wm">seamless<span class="sl">/</span>connect</span><span class="tag">playground</span></a>
+<header class="band site-top">
+  <div class="frame top-in">
+    <a class="brand" href="/"><span class="wm">seamless<span class="sl">/</span>connect</span><span class="tag">playground</span></a>
     <nav class="tabs" aria-label="Playground">
-      <a class="on" href="/" aria-current="page">domain checker</a>
-      <span>templates <span class="pill">soon</span></span>
+      <a class="on" href="/" aria-current="page">Domain checker</a>
+      <span class="soon">Templates <span class="pill">soon</span></span>
+      <a href="https://seamlessconnect.org">Website</a>
+      <a class="btn btn-ghost btn-sm" href="https://github.com/seamless-connect/seamless">GitHub <span class="ar" aria-hidden="true">↗︎</span></a>
     </nav>
-    <a class="btn btn-ghost btn-sm" href="https://github.com/seamless-connect/seamless">GitHub <span class="ar">↗</span></a>
   </div>
 </header>
-<main class="wrap">
+<main>
 {{end}}
 
 {{define "bottom"}}
+<div class="band fill" aria-hidden="true"><div class="frame"></div></div>
 </main>
-<footer class="foot">
-  <div class="wrap foot-in">
+<footer class="band foot">
+  <div class="frame foot-in">
     <span class="wm wm-sm">seamless<span class="sl">/</span>connect</span>
-    <p>Open infrastructure for connecting domains to services. The playground keeps nothing you enter.</p>
-    <a class="tlink" href="https://seamlessconnect.org">seamlessconnect.org <span class="ar">↗</span></a>
+    <p>Open-source tooling for connecting domains to services.</p>
+    <a class="tlink" href="https://seamlessconnect.org">seamlessconnect.org <span class="ar" aria-hidden="true">↗︎</span></a>
   </div>
 </footer>
 </body>
