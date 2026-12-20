@@ -22,15 +22,17 @@ func (d *Driver) Provider() provider.Provider { return Provider() }
 func (d *Driver) RedirectURL() string { return d.OAuth.RedirectURL }
 
 // AuthorizeURL returns the page where the user authorizes d.OAuth; see
-// [OAuth.AuthorizeURL].
-func (d *Driver) AuthorizeURL(state string) (string, error) {
+// [OAuth.AuthorizeURL]. DNSimple does not take PKCE, so the code verifier
+// is not used.
+func (d *Driver) AuthorizeURL(state, _ string) (string, error) {
 	return d.OAuth.AuthorizeURL(state)
 }
 
 // Zone trades the code that came back with state for access to the
 // account the user picked, checks that the account holds zone, and
-// returns the zone's records. Errors wrap those of package provider.
-func (d *Driver) Zone(ctx context.Context, code, state, zone string) ([]dnszone.Record, error) {
+// returns the zone's records. Errors wrap those of package provider. The
+// code verifier is not used.
+func (d *Driver) Zone(ctx context.Context, code, state, _, zone string) ([]dnszone.Record, error) {
 	token, err := d.OAuth.Exchange(ctx, code, state)
 	if err != nil {
 		return nil, err

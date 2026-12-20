@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -150,8 +152,14 @@ func TestEnvConfig(t *testing.T) {
 	t.Setenv("SEAMLESS_DNSIMPLE_CLIENT_ID", "id")
 	t.Setenv("SEAMLESS_DNSIMPLE_CLIENT_SECRET", "secret")
 	t.Setenv("SEAMLESS_DNSIMPLE_SANDBOX", "true")
+	t.Setenv("SEAMLESS_DOMAINCHIEF_CLIENT_ID", "dc-id")
+	t.Setenv("SEAMLESS_DOMAINCHIEF_CLIENT_SECRET", "dc-secret")
 
-	want := config{testDomains: true, sessionKeys: sessionKey, dnsimpleClientID: "id", dnsimpleClientSecret: "secret", dnsimpleSandbox: true}
+	want := config{
+		testDomains: true, sessionKeys: sessionKey,
+		dnsimpleClientID: "id", dnsimpleClientSecret: "secret", dnsimpleSandbox: true,
+		domainchiefClientID: "dc-id", domainchiefClientSecret: "dc-secret",
+	}
 	if got := envConfig(); got != want {
 		t.Errorf("envConfig() = %+v", got)
 	}
@@ -165,13 +173,20 @@ func TestEnvConfig(t *testing.T) {
 }
 
 func TestDriverConfig(t *testing.T) {
-	ok := config{connectURL: "https://connect.example.org", sessionKeys: sessionKey, dnsimpleClientID: "id", dnsimpleClientSecret: "secret"}
+	ok := config{
+		connectURL: "https://connect.example.org", sessionKeys: sessionKey,
+		dnsimpleClientID: "id", dnsimpleClientSecret: "secret",
+		domainchiefClientID: "dc-id", domainchiefClientSecret: "dc-secret",
+	}
 
 	for name, change := range map[string]func(c *config){
-		"secret without id": func(c *config) { c.dnsimpleClientID = "" },
-		"id without secret": func(c *config) { c.dnsimpleClientSecret = "" },
-		"no session keys":   func(c *config) { c.sessionKeys = "" },
-		"bad session key":   func(c *config) { c.sessionKeys = "c2hvcnQ=" },
+		"secret without id":              func(c *config) { c.dnsimpleClientID = "" },
+		"id without secret":              func(c *config) { c.dnsimpleClientSecret = "" },
+		"Domain Chief secret without id": func(c *config) { c.domainchiefClientID = "" },
+		"Domain Chief id without secret": func(c *config) { c.domainchiefClientSecret = "" },
+		"no session keys":                func(c *config) { c.sessionKeys = "" },
+		"bad session key":                func(c *config) { c.sessionKeys = "c2hvcnQ=" },
+		"Domain Chief, no session keys":  func(c *config) { c.dnsimpleClientID, c.dnsimpleClientSecret, c.sessionKeys = "", "", "" },
 	} {
 		c := ok
 		change(&c)
@@ -187,16 +202,52 @@ func TestDriverConfig(t *testing.T) {
 }
 
 func TestAddDrivers(t *testing.T) {
-	for _, testDomains := range []bool{false, true} {
-		var cc connect.Config
+	const base = "https://connect.example.org"
 
-		cfg := config{connectURL: "https://connect.example.org", sessionKeys: sessionKey, dnsimpleClientID: "id", dnsimpleClientSecret: "secret", testDomains: testDomains}
-		if err := addDrivers(&cc, cfg); err != nil {
-			t.Fatal(err)
-		}
+	for _, tt := range []struct {
+		name string
+		cfg  config
+		want []string
+	}{
+		{name: "none", cfg: config{}},
+		{name: "DNSimple", cfg: config{dnsimpleClientID: "id", dnsimpleClientSecret: "secret"}, want: []string{base + "/oauth/dnsimple/callback"}},
+		{name: "Domain Chief", cfg: config{domainchiefClientID: "id", domainchiefClientSecret: "secret"}, want: []string{base + "/oauth/domainchief/callback"}},
+		{
+			name: "both",
+			cfg:  config{dnsimpleClientID: "id", dnsimpleClientSecret: "secret", domainchiefClientID: "id", domainchiefClientSecret: "secret"},
+			want: []string{base + "/oauth/dnsimple/callback", base + "/oauth/domainchief/callback"},
+		},
+	} {
+		for _, testDomains := range []bool{false, true} {
+			var cc connect.Config
 
-		if len(cc.Drivers) != 1 || cc.Drivers[0].RedirectURL() != "https://connect.example.org/oauth/dnsimple/callback" || cc.TestDomains != testDomains || cc.NameServers == nil || cc.Templates == nil || cc.Sessions == nil || cc.Resolver == nil {
-			t.Errorf("testDomains %v: %+v", testDomains, cc)
+			cfg := tt.cfg
+			cfg.connectURL, cfg.sessionKeys, cfg.testDomains = base, sessionKey, testDomains
+
+			if err := addDrivers(&cc, cfg); err != nil {
+				t.Fatal(err)
+			}
+
+			var got []string
+			for _, d := range cc.Drivers {
+				got = append(got, d.RedirectURL())
+			}
+
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("%s: redirect URLs %v; want %v", tt.name, got, tt.want)
+			}
+
+			if tt.want == nil {
+				if !reflect.DeepEqual(cc, connect.Config{}) {
+					t.Errorf("%s: %+v; want nothing set", tt.name, cc)
+				}
+
+				continue
+			}
+
+			if cc.TestDomains != testDomains || cc.NameServers == nil || cc.Templates == nil || cc.Sessions == nil || cc.Resolver == nil {
+				t.Errorf("%s, testDomains %v: %+v", tt.name, testDomains, cc)
+			}
 		}
 	}
 }
@@ -212,6 +263,7 @@ func TestHandlerWithDriver(t *testing.T) {
 		h, err := newHandler(slog.New(slog.DiscardHandler), config{
 			connectURL: urls[0], playgroundURL: urls[1], testDomains: true,
 			sessionKeys: sessionKey, dnsimpleClientID: "id", dnsimpleClientSecret: "secret", dnsimpleSandbox: true,
+			domainchiefClientID: "dc-id", domainchiefClientSecret: "dc-secret",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -220,7 +272,8 @@ func TestHandlerWithDriver(t *testing.T) {
 		dc, pg := strings.TrimSuffix(urls[0], "/"), strings.TrimSuffix(urls[1], "/")
 
 		for target, want := range map[string]string{
-			dc + "/oauth/dnsimple/callback?code=c&state=s": "This sign-in has expired",
+			dc + "/oauth/dnsimple/callback?code=c&state=s":    "This sign-in has expired",
+			dc + "/oauth/domainchief/callback?code=c&state=s": "This sign-in has expired",
 			pg + "/flow": `action="` + dc + `/sync/v2/domainTemplates/providers/exampleservice.domainconnect.org/services/template1/apply"`,
 		} {
 			rec := httptest.NewRecorder()
@@ -238,8 +291,8 @@ func TestHandlerWithDriver(t *testing.T) {
 			t.Errorf("%s/flow does not mention test domains", pg)
 		}
 
-		if !strings.Contains(rec.Body.String(), "enter a domain at DNSimple<small>") {
-			t.Errorf("%s/flow does not name DNSimple", pg)
+		if !strings.Contains(rec.Body.String(), "enter a domain at DNSimple or Domain Chief<small>") {
+			t.Errorf("%s/flow does not name DNSimple and Domain Chief", pg)
 		}
 	}
 

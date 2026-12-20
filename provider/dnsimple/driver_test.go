@@ -48,11 +48,11 @@ func TestDriver(t *testing.T) {
 		t.Errorf("RedirectURL %q", d.RedirectURL())
 	}
 
-	if u, err := d.AuthorizeURL("st"); err != nil || !strings.HasPrefix(u, "https://app.sandbox.dnsimple.com/oauth/authorize?") || !strings.Contains(u, "state=st") {
+	if u, err := d.AuthorizeURL("st", "verifier"); err != nil || !strings.HasPrefix(u, "https://app.sandbox.dnsimple.com/oauth/authorize?") || !strings.Contains(u, "state=st") {
 		t.Errorf("AuthorizeURL = %q, %v", u, err)
 	}
 
-	zone, err := d.Zone(t.Context(), "code", "st", "example.org")
+	zone, err := d.Zone(t.Context(), "code", "st", "verifier", "example.org")
 	if err != nil || len(zone) != 1 || zone[0] != (dnszone.Record{Name: "example.org.", Type: dnszone.TypeA, TTL: 600, Data: "192.0.2.1"}) {
 		t.Errorf("Zone = %v, %v", zone, err)
 	}
@@ -69,7 +69,7 @@ func TestDriver(t *testing.T) {
 		tt.change(s)
 		o.HTTP = s
 
-		if _, err := d.Zone(t.Context(), "code", "st", "example.org"); !errors.Is(err, tt.want) {
+		if _, err := d.Zone(t.Context(), "code", "st", "verifier", "example.org"); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v; want %v", name, err, tt.want)
 		}
 	}

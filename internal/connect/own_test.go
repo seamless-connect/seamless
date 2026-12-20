@@ -107,6 +107,9 @@ type driver struct {
 	err      error
 	authErr  error    // the error of AuthorizeURL
 	asked    []string // code, state and zone of each call to Zone
+	// verifiers are the code verifiers of each call to AuthorizeURL and
+	// Zone.
+	verifiers []string
 }
 
 func (d *driver) Provider() dcprovider.Provider {
@@ -121,16 +124,19 @@ func (d *driver) RedirectURL() string {
 	return d.base + "/oauth/" + d.id + "/callback"
 }
 
-func (d *driver) AuthorizeURL(state string) (string, error) {
+func (d *driver) AuthorizeURL(state, verifier string) (string, error) {
 	if d.authErr != nil {
 		return "", d.authErr
 	}
 
+	d.verifiers = append(d.verifiers, verifier)
+
 	return "https://signin.example/authorize?state=" + url.QueryEscape(state), nil
 }
 
-func (d *driver) Zone(_ context.Context, code, state, zone string) ([]dnszone.Record, error) {
+func (d *driver) Zone(_ context.Context, code, state, verifier, zone string) ([]dnszone.Record, error) {
 	d.asked = append(d.asked, code, state, zone)
+	d.verifiers = append(d.verifiers, verifier)
 
 	return d.zone, d.err
 }
@@ -364,6 +370,17 @@ func TestOwnFlow(t *testing.T) {
 
 	if got := strings.Join(f.driver.asked, " "); got != "granted "+state+" "+ownDomain {
 		t.Errorf("Zone was asked %q", got)
+	}
+
+	// The verifier is new for the sign-in, PKCE's 43 to 128 characters,
+	// and the same at both ends; it never leaves the cookie otherwise.
+	v := f.driver.verifiers
+	if len(v) != 2 || v[0] != v[1] || len(v[0]) < 43 || len(v[0]) > 128 || v[0] == state || strings.Contains(cookie.Value, v[0]) {
+		t.Errorf("verifiers %q", v)
+	}
+
+	if _, again := f.start(t, "domain="+ownDomain+"&ip=192.0.2.10&id=new"); len(f.driver.verifiers) != 3 || f.driver.verifiers[2] == v[0] || again == state {
+		t.Errorf("a second sign-in reused the verifier or state: %q", f.driver.verifiers)
 	}
 
 	page := resp.Body.String()
@@ -838,8 +855,10 @@ func TestOwnApplyLongestLink(t *testing.T) {
 		}
 	}
 
-	if n < 2800 {
-		t.Errorf("links fit up to a pad of %d bytes; want about 2,900", n-1)
+	// The cookie also holds the state and the PKCE verifier, so a link
+	// keeps about 2,750 bytes of its own.
+	if n < 2700 {
+		t.Errorf("links fit up to a pad of %d bytes; want about 2,750", n-1)
 	}
 }
 

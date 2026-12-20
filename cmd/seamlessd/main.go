@@ -25,6 +25,9 @@
 //     DNSimple OAuth application, whose redirect URL is the connect URL and
 //     /oauth/dnsimple/callback, and SEAMLESS_DNSIMPLE_SANDBOX=true for an
 //     application at DNSimple's sandbox.
+//   - SEAMLESS_DOMAINCHIEF_CLIENT_ID and SEAMLESS_DOMAINCHIEF_CLIENT_SECRET,
+//     the Account Chief OAuth client for Domain Chief, whose redirect URL is
+//     the connect URL and /oauth/domainchief/callback.
 //
 // With a driver, SEAMLESS_SESSION_KEYS is required: one or more 32-byte
 // keys in standard base64, separated by commas. The first seals the cookie
@@ -58,6 +61,7 @@ import (
 	"go.seamlessconnect.org/seamless/internal/playground"
 	"go.seamlessconnect.org/seamless/internal/seal"
 	"go.seamlessconnect.org/seamless/provider/dnsimple"
+	"go.seamlessconnect.org/seamless/provider/domainchief"
 	"go.seamlessconnect.org/seamless/registry"
 )
 
@@ -79,6 +83,8 @@ type config struct {
 
 	dnsimpleClientID, dnsimpleClientSecret string
 	dnsimpleSandbox                        bool
+
+	domainchiefClientID, domainchiefClientSecret string
 }
 
 // envConfig reads the settings that are only in the environment.
@@ -89,6 +95,9 @@ func envConfig() config {
 		dnsimpleClientID:     os.Getenv("SEAMLESS_DNSIMPLE_CLIENT_ID"),
 		dnsimpleClientSecret: os.Getenv("SEAMLESS_DNSIMPLE_CLIENT_SECRET"),
 		dnsimpleSandbox:      os.Getenv("SEAMLESS_DNSIMPLE_SANDBOX") == "true",
+
+		domainchiefClientID:     os.Getenv("SEAMLESS_DOMAINCHIEF_CLIENT_ID"),
+		domainchiefClientSecret: os.Getenv("SEAMLESS_DOMAINCHIEF_CLIENT_SECRET"),
 	}
 }
 
@@ -127,7 +136,8 @@ func run(log *slog.Logger, args []string) error {
 	go func() { errc <- srv.ListenAndServe() }()
 
 	log.Info("seamlessd listening", "addr", *addr, "connectURL", cfg.connectURL, "playgroundURL", cfg.playgroundURL,
-		"dnsimple", cfg.dnsimpleClientID != "", "dnsimpleSandbox", cfg.dnsimpleSandbox, "testDomains", cfg.testDomains)
+		"dnsimple", cfg.dnsimpleClientID != "", "dnsimpleSandbox", cfg.dnsimpleSandbox,
+		"domainchief", cfg.domainchiefClientID != "", "testDomains", cfg.testDomains)
 
 	select {
 	case err := <-errc:
@@ -208,16 +218,35 @@ func newHandler(log *slog.Logger, cfg config) (http.Handler, error) {
 
 // addDrivers adds the drivers that cfg sets up to cc, with what they need.
 func addDrivers(cc *connect.Config, cfg config) error {
-	if cfg.dnsimpleClientID == "" {
-		if cfg.dnsimpleClientSecret != "" {
-			return fmt.Errorf("%w: SEAMLESS_DNSIMPLE_CLIENT_SECRET without SEAMLESS_DNSIMPLE_CLIENT_ID", errDriver)
-		}
+	var drivers []connect.Driver
 
-		return nil
+	switch on, err := client("DNSIMPLE", cfg.dnsimpleClientID, cfg.dnsimpleClientSecret); {
+	case err != nil:
+		return err
+	case on:
+		drivers = append(drivers, &dnsimple.Driver{OAuth: &dnsimple.OAuth{
+			HTTP:         dnsimple.NewHTTPClient(),
+			ClientID:     cfg.dnsimpleClientID,
+			ClientSecret: cfg.dnsimpleClientSecret,
+			RedirectURL:  connect.CallbackURL(cfg.connectURL, dnsimple.Provider().ID),
+			Sandbox:      cfg.dnsimpleSandbox,
+		}})
 	}
 
-	if cfg.dnsimpleClientSecret == "" {
-		return fmt.Errorf("%w: set SEAMLESS_DNSIMPLE_CLIENT_SECRET", errDriver)
+	switch on, err := client("DOMAINCHIEF", cfg.domainchiefClientID, cfg.domainchiefClientSecret); {
+	case err != nil:
+		return err
+	case on:
+		drivers = append(drivers, &domainchief.Driver{OAuth: &domainchief.OAuth{
+			HTTP:         domainchief.NewHTTPClient(),
+			ClientID:     cfg.domainchiefClientID,
+			ClientSecret: cfg.domainchiefClientSecret,
+			RedirectURL:  connect.CallbackURL(cfg.connectURL, domainchief.Provider().ID),
+		}})
+	}
+
+	if drivers == nil {
+		return nil
 	}
 
 	keys, err := seal.ParseKeys(cfg.sessionKeys)
@@ -230,13 +259,7 @@ func addDrivers(cc *connect.Config, cfg config) error {
 		return fmt.Errorf("%w: SEAMLESS_SESSION_KEYS: %w", errDriver, err)
 	}
 
-	cc.Drivers = append(cc.Drivers, &dnsimple.Driver{OAuth: &dnsimple.OAuth{
-		HTTP:         dnsimple.NewHTTPClient(),
-		ClientID:     cfg.dnsimpleClientID,
-		ClientSecret: cfg.dnsimpleClientSecret,
-		RedirectURL:  connect.CallbackURL(cfg.connectURL, dnsimple.Provider().ID),
-		Sandbox:      cfg.dnsimpleSandbox,
-	}})
+	cc.Drivers = drivers
 	cc.NameServers = net.DefaultResolver
 	cc.TestDomains = cfg.testDomains
 	cc.Templates = &registry.Client{HTTP: &http.Client{}}
@@ -244,6 +267,19 @@ func addDrivers(cc *connect.Config, cfg config) error {
 	cc.Resolver = net.DefaultResolver
 
 	return nil
+}
+
+// client reports whether the OAuth client of a driver is set up, in
+// SEAMLESS_<name>_CLIENT_ID and _CLIENT_SECRET: both or neither.
+func client(name, id, secret string) (bool, error) {
+	switch {
+	case id == "" && secret != "":
+		return false, fmt.Errorf("%w: SEAMLESS_%s_CLIENT_SECRET without SEAMLESS_%s_CLIENT_ID", errDriver, name, name)
+	case id != "" && secret == "":
+		return false, fmt.Errorf("%w: set SEAMLESS_%s_CLIENT_SECRET", errDriver, name)
+	}
+
+	return id != "", nil
 }
 
 // addPlayground serves the playground on the host of cfg.playgroundURL,
