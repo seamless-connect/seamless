@@ -30,7 +30,7 @@ go get go.seamlessconnect.org/seamless
 | [`registry`](registry) | Finds Domain Connect templates in an in-memory copy of the public Templates repository, which it checks for changes every 10 minutes | Not used yet |
 | [`provider`](provider) | Finds the DNS provider of a domain without Domain Connect: the one provider Seamless has a driver for whose name servers the domain uses | Not used yet |
 | [`provider/dnsimple`](provider/dnsimple) | DNSimple driver: gets an access token through OAuth, checks that the account holds a zone and reads its records | Reads zones for the preview; writing records comes next |
-| [`provider/domainchief`](provider/domainchief) | Domain Chief driver: gets an access token through Account Chief's OAuth with PKCE and reads a zone's records | Reads zones for the preview; writing records comes next |
+| [`provider/domainchief`](provider/domainchief) | Domain Chief driver: gets an access token to one domain through Account Chief's OAuth with PKCE and reads its records | Reads zones for the preview; writing records comes next |
 | `cmd/seamless` | CLI and MCP server | Planned |
 | [`cmd/seamlessd`](cmd/seamlessd) | Runs the hosted services. The Domain Connect endpoint hands each request off to the domain's own provider. The playground has a domain checker that shows what discovery finds. Image `ghcr.io/seamless-connect/seamlessd`; deployment in [`deploy/datum`](deploy/datum) | On staging at `connect.staging.seamlessconnect.org` and `playground.staging.seamlessconnect.org` |
 

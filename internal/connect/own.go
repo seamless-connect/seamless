@@ -304,7 +304,7 @@ func (s *server) applyOwn(ctx context.Context, w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	location, err := s.own.drivers[c.Provider.ID].AuthorizeURL(f.State, f.Verifier)
+	location, err := s.own.drivers[c.Provider.ID].AuthorizeURL(f.State, f.Verifier, f.Domain)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -315,6 +315,29 @@ func (s *server) applyOwn(ctx context.Context, w http.ResponseWriter, r *http.Re
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Location", location)
 	w.WriteHeader(http.StatusFound)
+}
+
+// authorizeErrors are the error codes an authorization end-point sends
+// back (RFC 6749 Section 4.1.2.1 and RFC 9396 Section 5). Only these are
+// logged: the parameter comes from the browser.
+var authorizeErrors = map[string]bool{
+	"invalid_request":               true,
+	"unauthorized_client":           true,
+	"unsupported_response_type":     true,
+	"invalid_scope":                 true,
+	"server_error":                  true,
+	"temporarily_unavailable":       true,
+	"invalid_authorization_details": true,
+}
+
+// authorizeError returns e to log: an error code of authorizeErrors, or
+// "other".
+func authorizeError(e string) string {
+	if authorizeErrors[e] {
+		return e
+	}
+
+	return "other"
 }
 
 // verifier returns a new PKCE code verifier: 32 random bytes in base64url,
@@ -381,12 +404,22 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 	a.t = t
 
 	q := r.URL.Query()
-	if q.Get("error") != "" {
+
+	switch e := q.Get("error"); {
+	case e == "access_denied":
 		declined := nextStartAgain
 		declined.description = "user_cancel: access not given"
 
 		s.page(w, r, http.StatusOK, a, "declined", "Access not given",
 			"You did not give Seamless Connect access to your "+d.Provider().Name+" account.", declined)
+
+		return
+	case e != "":
+		// The provider refused the request itself, such as the domain it
+		// asks access to: not something the user did.
+		note(r, slog.String("providerError", authorizeError(e)))
+		s.page(w, r, http.StatusBadGateway, a, "sign-in failed", "The sign-in did not work",
+			d.Provider().Name+" could not sign you in for Seamless Connect.", nextLater)
 
 		return
 	}

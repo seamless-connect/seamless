@@ -21,18 +21,18 @@ func (d *Driver) Provider() provider.Provider { return Provider() }
 // in: the RedirectURL of d.OAuth.
 func (d *Driver) RedirectURL() string { return d.OAuth.RedirectURL }
 
-// AuthorizeURL returns the page where the user authorizes d.OAuth, with
-// the PKCE challenge of verifier; see [OAuth.AuthorizeURL].
-func (d *Driver) AuthorizeURL(state, verifier string) (string, error) {
-	return d.OAuth.AuthorizeURL(state, verifier)
+// AuthorizeURL returns the page where the user authorizes d.OAuth to read
+// zone, with the PKCE challenge of verifier; see [OAuth.AuthorizeURL].
+func (d *Driver) AuthorizeURL(state, verifier, zone string) (string, error) {
+	return d.OAuth.AuthorizeURL(state, verifier, zone)
 }
 
-// Zone trades the code that came back, with verifier, for access to the
-// team the user picked, and returns the records of zone, which the team
-// must hold with hosted DNS. Errors wrap those of package provider. state
+// Zone trades the code that came back, with verifier, for access to zone
+// in the team the user picked, and returns the records of zone, which the
+// team must hold with hosted DNS. Errors wrap those of package provider. state
 // is not used: Account Chief does not take it at the token end-point.
 func (d *Driver) Zone(ctx context.Context, code, _, verifier, zone string) ([]dnszone.Record, error) {
-	token, err := d.OAuth.Exchange(ctx, code, verifier)
+	token, err := d.OAuth.Exchange(ctx, code, verifier, zone)
 	if err != nil {
 		return nil, err
 	}
