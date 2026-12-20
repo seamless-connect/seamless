@@ -17,6 +17,10 @@ type Settings struct {
 	// Domain is the zone apex the settings are for, in lower-case A-label
 	// form.
 	Domain string
+	// Record is the value of the domain's _domainconnect record that the
+	// settings were fetched from: the host, and optional path, of the
+	// settings end-point.
+	Record string
 	// ProviderID identifies the DNS provider.
 	ProviderID string
 	// ProviderName is the name of the DNS provider.
@@ -78,6 +82,7 @@ func (c *Client) settings(ctx context.Context, prefix, name string) (*Settings, 
 	}
 
 	s.Domain = name
+	s.Record = prefix
 
 	return s, nil
 }

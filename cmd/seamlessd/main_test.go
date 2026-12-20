@@ -28,6 +28,23 @@ func TestRunConfig(t *testing.T) {
 	if err := run(log, []string{"-unknown"}); err == nil {
 		t.Error("run accepted an unknown flag")
 	}
+
+	t.Setenv("SEAMLESS_CONNECT_URL", "https://connect.example.org")
+
+	for _, bad := range []string{
+		"http://playground.example.org",
+		"https://",
+		"https://playground.example.org/path",
+		"https://playground.example.org/?x=1",
+		"https://playground.example.org/#x",
+		"https://user@playground.example.org",
+		"https://CONNECT.example.org",
+		"://",
+	} {
+		if err := run(log, []string{"-playground-url", bad}); !errors.Is(err, errURL) {
+			t.Errorf("run with -playground-url %q = %v, want errURL", bad, err)
+		}
+	}
 }
 
 // TestHandler checks that requests reach the service on their host, and
@@ -35,7 +52,7 @@ func TestRunConfig(t *testing.T) {
 func TestHandler(t *testing.T) {
 	var buf bytes.Buffer
 
-	h, err := newHandler(slog.New(slog.NewJSONHandler(&buf, nil)), "https://Connect.example.org/")
+	h, err := newHandler(slog.New(slog.NewJSONHandler(&buf, nil)), "https://Connect.example.org/", "https://Playground.example.org/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,6 +65,9 @@ func TestHandler(t *testing.T) {
 		// The loop guard answers without a lookup.
 		{"service", "GET", "connect.example.org", "/v2/example.com/settings", 404, "", `"route":"GET /v2/{domain}/settings"`},
 		{"service with port", "GET", "connect.example.org:8080", "/v2/example.com/settings", 404, "", `"route":"GET /v2/{domain}/settings"`},
+		{"playground", "GET", "playground.example.org", "/", 200, "", `"service":"playground"`},
+		{"playground with port", "GET", "playground.example.org:8080", "/assets/nope", 404, "", `"route":"GET /assets/{name}"`},
+		{"health on playground", "GET", "playground.example.org", "/healthz", 200, "ok\n", ""},
 		{"unknown host", "GET", "other.example.org", "/v2/example.com/settings", 404, "", `"host":"other.example.org"`},
 		{"health on service", "GET", "connect.example.org", "/healthz", 200, "ok\n", ""},
 		{"health on address", "GET", "192.0.2.1:8080", "/healthz", 200, "ok\n", ""},
@@ -74,6 +94,26 @@ func TestHandler(t *testing.T) {
 				t.Errorf("log %q, want %s", log, tt.log)
 			}
 		})
+	}
+}
+
+// TestHandlerWithoutPlayground checks that the playground is optional.
+func TestHandlerWithoutPlayground(t *testing.T) {
+	var buf bytes.Buffer
+
+	h, err := newHandler(slog.New(slog.NewJSONHandler(&buf, nil)), "https://connect.example.org", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
+	req.Host = "playground.example.org"
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound || !strings.Contains(buf.String(), "request for an unknown host") {
+		t.Errorf("status %d, log %q", rec.Code, buf.String())
 	}
 }
 

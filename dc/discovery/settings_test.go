@@ -41,6 +41,7 @@ func TestSettingsMinimal(t *testing.T) {
 
 	want := &discovery.Settings{
 		Domain:       "example.com",
+		Record:       "connect.example.net",
 		ProviderID:   "dns.example.net",
 		ProviderName: "Example DNS",
 		URLAPI:       "https://api.example.net",

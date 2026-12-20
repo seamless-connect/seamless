@@ -1,0 +1,138 @@
+{{template "top" .}}
+{{with .Check}}
+<section class="band grid-backdrop">
+ <div class="frame hero">
+  <div class="hero-text">
+    <p class="eyebrow"><span class="idx">01</span>domain checker</p>
+    <h1>Check a domain<em>.</em></h1>
+    <p class="idea"><b>Find out if Seamless can connect a domain.</b> The checker reads the domain's Domain Connect record, fetches its DNS provider's settings and shows every lookup it made.</p>
+  </div>
+  <form class="check" method="get" action="/" role="search">
+    <div class="field">
+      <label for="domain">Domain</label>
+      <input class="input{{if .Problem}} error{{end}}" id="domain" name="domain" type="text" value="{{.Input}}" placeholder="example.com" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300"{{if not .Input}} autofocus{{end}}{{if .Problem}} aria-invalid="true" aria-describedby="domain-hint"{{end}}>
+      {{if .Problem}}<span class="hint err" id="domain-hint">{{.Problem}}</span>{{else}}<span class="hint" id="domain-hint">the domain you registered, not a subdomain</span>{{end}}
+    </div>
+    <button class="btn btn-pri" type="submit">Check domain <span class="ar" aria-hidden="true">→</span></button>
+  </form>
+ </div>
+</section>
+{{with .Result}}{{template "result" .}}{{else}}{{template "intro"}}{{end}}
+{{end}}
+{{template "bottom" .}}
+
+{{define "result"}}
+{{$s := .Settings}}
+<section class="band band-paper result" aria-labelledby="verdict">
+ <div class="frame">
+  <div class="sec-head lt">
+    <div>
+      <p class="eyebrow"><span class="idx">02</span>{{.Domain}}</p>
+      <h2 id="verdict">{{template "verdict" .}}</h2>
+    </div>
+    <p class="body">{{template "lede" .}}</p>
+  </div>
+  <div class="cmp">
+    <div class="cell lt">
+      <span class="tag">what the checker found</span>
+      <ol class="list">
+        <li>
+          <span class="i">01</span>
+          <span><code>_domainconnect</code> record{{range .Records}}<small>{{.Value}}{{if .Used}} <span class="used">· used</span>{{end}}</small>{{end}}</span>
+          {{if eq .Outcome "lookup"}}<span class="pill warn">lookup failed</span>{{else if and (eq .Outcome "no-record") .Records}}<span class="pill bad">not valid</span>{{else if eq .Outcome "no-record"}}<span class="pill bad">missing</span>{{else}}<span class="pill ok">✓ found</span>{{end}}
+        </li>
+        <li>
+          <span class="i">02</span>
+          <span>Settings{{if .SettingsURL}}<small>{{.SettingsURL}}</small>{{end}}</span>
+          {{if $s}}<span class="pill ok">✓ valid</span>{{else if eq .Outcome "zone"}}<span class="pill warn">zone not found</span>{{else if eq .Outcome "crit"}}<span class="pill bad">not understood</span>{{else if eq .Outcome "endpoint"}}<span class="pill bad">failed</span>{{else}}<span class="pill">skipped</span>{{end}}
+        </li>
+        {{if $s}}
+        <li>
+          <span class="i">03</span>
+          <span>DNS provider<small>{{$s.DisplayName}} · {{$s.ProviderID}}</small></span>
+          <span></span>
+        </li>
+        <li>
+          <span class="i">04</span>
+          <span>Synchronous flow{{if $s.URLSyncUX}}<small>{{$s.URLSyncUX}}</small>{{end}}</span>
+          {{if $s.URLSyncUX}}<span class="pill ok">✓ offered</span>{{else}}<span class="pill">not offered</span>{{end}}
+        </li>
+        <li>
+          <span class="i">05</span>
+          <span>Asynchronous flow<small>Seamless passes it on unchanged</small></span>
+          {{if .Async}}<span class="pill">offered</span>{{else}}<span class="pill">not offered</span>{{end}}
+        </li>
+        {{end}}
+        {{if or .NameServers.Domain (and $s $s.NameServers)}}
+        <li>
+          <span class="i">{{if $s}}06{{else}}03{{end}}</span>
+          <span>Name servers{{with .NameServers.Domain}}<small>{{range $i, $h := .}}{{if $i}}, {{end}}{{$h}}{{end}}</small>{{end}}</span>
+          {{if eq .NameServers.Match "match"}}<span class="pill ok">✓ match the provider</span>{{else if eq .NameServers.Match "differ"}}<span class="pill warn">differ from the provider</span>{{else if and $s (not $s.NameServers)}}<span class="pill">not listed</span>{{else}}<span></span>{{end}}
+        </li>
+        {{end}}
+      </ol>
+      <div class="methods">
+        <div class="pcard">
+          <div class="top"><span>method.01</span>{{if eq .Outcome "ready"}}<span class="pill ok">✓ available</span>{{else if eq .Outcome "no-sync"}}<span class="pill warn">no synchronous flow</span>{{else}}<span class="pill">unavailable</span>{{end}}</div>
+          <h4>Domain Connect</h4>
+          <p>{{if eq .Outcome "ready"}}Seamless hands users off to {{$s.DisplayName}}, which asks them to approve the change.{{else}}Needs a DNS provider that runs Domain Connect with the synchronous flow.{{end}}</p>
+        </div>
+        <div class="pcard">
+          <div class="top"><span>method.02</span><span class="pill">planned</span></div>
+          <h4>Seamless driver</h4>
+          <p>For DNS providers without Domain Connect, Seamless will make the change through the provider's own API.</p>
+        </div>
+      </div>
+    </div>
+    <div class="cell">
+      <span class="tag">the lookups, as you would run them</span>
+      <div class="win">
+        <div class="win-bar"><span>zsh</span><span>discovery</span></div>
+<pre><span class="p">$</span> dig +short TXT _domainconnect.{{.Domain}}
+{{range .Records}}<span class="s">"{{.Value}}"</span>
+{{else}}<span class="c">; no record</span>
+{{end}}{{if $s}}
+<span class="p">$</span> {{.CurlCommand}}
+{{range .SettingsJSON}}{{range .}}{{if .Class}}<span class="{{.Class}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}
+{{end}}{{else if eq .Outcome "zone"}}
+<span class="c">; the provider answered 404: it does not hold the zone</span>
+{{else if or (eq .Outcome "endpoint") (eq .Outcome "crit")}}
+<span class="c">; the settings could not be used</span>
+{{end}}</pre>
+      </div>
+    </div>
+  </div>
+ </div>
+</section>
+{{end}}
+
+{{define "intro"}}
+<section class="band band-paper" aria-labelledby="how">
+ <div class="frame split lt">
+  <div class="col">
+    <p class="eyebrow"><span class="idx">02</span>how it works</p>
+    <h2 class="display" id="how">The lookups a service makes before it connects a domain.</h2>
+    <p class="body">To change a domain's DNS for someone, a service first has to find the domain's DNS provider. Domain Connect puts the answer in DNS. The checker goes through each step and shows where it stops.</p>
+  </div>
+  <div class="col">
+    <p class="eyebrow"><span class="idx ar">→</span>what the checker looks at</p>
+    <ol class="list">
+      <li><span class="i">01</span><span><code>_domainconnect</code> record<small>a TXT record that names the DNS provider's Domain Connect service</small></span><span></span></li>
+      <li><span class="i">02</span><span>Settings<small>the provider's answer for the domain: who it is and which flows it offers</small></span><span></span></li>
+      <li><span class="i">03</span><span>Synchronous flow<small>where Seamless sends people to approve a change</small></span><span></span></li>
+      <li><span class="i">04</span><span>Name servers<small>compared with the provider's list, to catch a record left behind</small></span><span></span></li>
+    </ol>
+  </div>
+ </div>
+</section>
+<section class="band band-paper band-soft" aria-label="Planned">
+ <div class="frame strip lt">
+  <p><b>Next in the playground.</b> Seamless drivers, for DNS providers without Domain Connect, will show up here as a second way to connect. After that, a way to try your own templates before they are accepted.</p>
+  <span class="pill">planned</span>
+ </div>
+</section>
+{{end}}
+
+{{define "verdict"}}{{if eq .Outcome "ready"}}Ready for Domain Connect.{{else if eq .Outcome "no-sync"}}Domain Connect, without the synchronous flow.{{else if eq .Outcome "no-record"}}No Domain Connect yet.{{else if eq .Outcome "zone"}}The record points elsewhere.{{else if eq .Outcome "crit"}}The settings need a feature Seamless lacks.{{else if eq .Outcome "lookup"}}The DNS lookup failed.{{else}}The DNS provider did not answer.{{end}}{{end}}
+
+{{define "lede"}}{{if eq .Outcome "ready"}}{{.Settings.DisplayName}} runs Domain Connect for {{.Domain}}, with the synchronous flow. Seamless can hand users off to it today.{{else if eq .Outcome "no-sync"}}{{.Settings.DisplayName}} runs Domain Connect for {{.Domain}}, but does not offer the synchronous flow for it, so Seamless cannot hand users off yet.{{else if eq .Outcome "no-record"}}{{.Domain}} has no valid <code>_domainconnect</code> record, so its DNS provider does not offer Domain Connect for it.{{else if eq .Outcome "zone"}}The DNS provider that the <code>_domainconnect</code> record names says it does not hold {{.Domain}}. The record is probably left over from an earlier DNS provider.{{else if eq .Outcome "crit"}}The provider marks a property as critical that Seamless doesn't support yet. Until it does, Seamless can't use these settings.{{else if eq .Outcome "lookup"}}Looking up the <code>_domainconnect</code> record failed, either on our side or at the domain's name servers. Try again in a moment.{{else}}Seamless couldn't fetch the provider's settings, or the settings weren't valid. Try again later. If it keeps failing, the DNS provider has to fix it.{{end}}{{end}}
