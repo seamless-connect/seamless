@@ -12,6 +12,11 @@
 // records. It stays probable until the provider's API, called with the
 // user's credentials, shows the zone in their account.
 //
+// For testing against a provider's sandbox, where zones are not delegated, a
+// Registry made with [Registry.WithTestDomains] also claims test domains by
+// their name alone: the first label of "sc-dnsimple-test1.example" names the
+// provider "dnsimple".
+//
 // The drivers are in the packages below this one, one per provider.
 package provider
 
@@ -52,7 +57,9 @@ var (
 
 // Provider describes a DNS provider that Seamless has a driver for.
 type Provider struct {
-	// ID identifies the provider: lower case, stable, such as "dnsimple".
+	// ID identifies the provider: stable, at most 58 lower-case letters,
+	// digits and hyphens, starting and ending with a letter or digit, such
+	// as "dnsimple". It then fits in a test domain's first label.
 	ID string
 	// Name is the name to display, such as "DNSimple".
 	Name string
@@ -85,13 +92,14 @@ type Resolver interface {
 // Registry finds the provider of a domain among those it knows. Make one
 // with [NewRegistry].
 type Registry struct {
-	resolver  Resolver
-	providers []Provider
+	resolver    Resolver
+	providers   []Provider
+	testDomains bool
 }
 
 // NewRegistry returns a Registry of providers that looks up name servers
 // through resolver. It refuses a provider without an ID, name or name
-// servers, a name-server domain that is not valid or is a top-level
+// servers, an ID that is not as [Provider.ID] describes, a name-server domain that is not valid or is a top-level
 // domain, and two providers with
 // the same ID or with name-server domains that overlap, since a domain
 // could then have two providers.
@@ -121,8 +129,8 @@ func NewRegistry(resolver Resolver, providers ...Provider) (*Registry, error) {
 // check reports an error for a provider that is not described fully.
 func check(p Provider) error {
 	switch {
-	case p.ID == "" || p.ID != strings.ToLower(p.ID):
-		return fmt.Errorf("%w: provider ID %q is not lower case", ErrInvalidInput, p.ID)
+	case !validID(p.ID):
+		return fmt.Errorf("%w: provider ID %q is not up to %d lower-case letters, digits and inner hyphens", ErrInvalidInput, p.ID, maxIDLen)
 	case p.Name == "":
 		return fmt.Errorf("%w: provider %s has no name", ErrInvalidInput, p.ID)
 	case len(p.NameServers) == 0:
@@ -136,6 +144,17 @@ func check(p Provider) error {
 	}
 
 	return nil
+}
+
+// maxIDLen is the longest provider ID that fits in a test domain's first
+// label of at most 63 octets, with the prefix, a hyphen and one character.
+const maxIDLen = 63 - len(TestDomainPrefix) - 2
+
+// validID reports whether id is as [Provider.ID] describes.
+func validID(id string) bool {
+	return id != "" && len(id) <= maxIDLen &&
+		strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789-") == "" &&
+		id[0] != '-' && id[len(id)-1] != '-'
 }
 
 // overlap reports an error when p and q could both own a name server.
@@ -155,15 +174,43 @@ func overlap(p, q Provider) error {
 	return nil
 }
 
-// Claim is the provider whose name servers a domain is delegated to.
+// TestDomainPrefix starts the first label of a test domain. The provider ID
+// and a hyphen follow it, then at least one more character:
+// "sc-dnsimple-test1".
+const TestDomainPrefix = "sc-"
+
+// WithTestDomains returns a copy of r that also claims test domains: a
+// domain whose first label is [TestDomainPrefix], the ID of a provider of r,
+// a hyphen and more is claimed by that provider, without a name-server
+// lookup. When two IDs fit, as "one" and "one-two" do for
+// "sc-one-two-x.example", the longer one wins. Any other domain is
+// discovered as usual.
+//
+// It is meant for staging and local testing against a provider's sandbox,
+// whose zones are not delegated. Never use it in production: a real domain
+// can have a name like a test domain, and would be sent to the wrong
+// provider.
+func (r *Registry) WithTestDomains() *Registry {
+	c := *r
+	c.testDomains = true
+
+	return &c
+}
+
+// Claim is the provider whose name servers a domain is delegated to, or,
+// for a test domain, the provider its name names. Either way it says where
+// the zone probably is, not that the user may change it.
 type Claim struct {
 	// Domain is the zone apex, in lower-case A-label form.
 	Domain string
 	// Provider is the provider that claims the domain.
 	Provider Provider
 	// NameServers are the domain's name servers, in lower case without a
-	// trailing dot, sorted.
+	// trailing dot, sorted. They are empty for a test domain.
 	NameServers []string
+	// TestDomain reports that the domain is a test domain, claimed by its
+	// name instead of its name servers; see [Registry.WithTestDomains].
+	TestDomain bool
 }
 
 // Discover returns the provider that claims domain. domain is the zone
@@ -174,10 +221,19 @@ type Claim struct {
 // to it. A domain whose name servers are split between providers, or are at
 // a provider the Registry does not know, has no claim: Seamless cannot tell
 // which copy of the zone is the one to change.
+//
+// A Registry made with [Registry.WithTestDomains] claims a test domain for
+// the provider its name names, whatever its name servers are.
 func (r *Registry) Discover(ctx context.Context, domain string) (*Claim, error) {
 	name, err := ZoneName(domain)
 	if err != nil {
 		return nil, err
+	}
+
+	if p, ok := r.testProvider(name); ok {
+		p.NameServers = slices.Clone(p.NameServers)
+
+		return &Claim{Domain: name, Provider: p, TestDomain: true}, nil
 	}
 
 	servers, err := r.nameServers(ctx, name)
@@ -194,6 +250,30 @@ func (r *Registry) Discover(ctx context.Context, domain string) (*Claim, error) 
 	}
 
 	return nil, fmt.Errorf("%w %s: name servers %s", ErrNoClaim, name, strings.Join(servers, ", "))
+}
+
+// testProvider returns the provider whose test domain name is, when r
+// claims test domains.
+func (r *Registry) testProvider(name string) (Provider, bool) {
+	if !r.testDomains {
+		return Provider{}, false
+	}
+
+	rest, ok := strings.CutPrefix(name, TestDomainPrefix)
+	if !ok {
+		return Provider{}, false
+	}
+
+	// An ID has no dots, so a match ends in the first label.
+	var found Provider
+
+	for _, p := range r.providers {
+		if strings.HasPrefix(rest, p.ID+"-") && len(p.ID) > len(found.ID) {
+			found = p
+		}
+	}
+
+	return found, found.ID != ""
 }
 
 // nameServers returns the name servers of the zone name, in lower case

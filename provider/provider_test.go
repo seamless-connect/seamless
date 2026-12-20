@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -183,6 +184,12 @@ func TestNewRegistry(t *testing.T) {
 		{name: "no resolver", providers: []provider.Provider{ok}, err: true},
 		{name: "no ID", resolver: &resolver{}, providers: []provider.Provider{{Name: "One", NameServers: []string{"dns.example"}}}, err: true},
 		{name: "upper-case ID", resolver: &resolver{}, providers: []provider.Provider{{ID: "One", Name: "One", NameServers: []string{"dns.example"}}}, err: true},
+		{name: "ID with a dot", resolver: &resolver{}, providers: []provider.Provider{{ID: "one.two", Name: "One", NameServers: []string{"dns.example"}}}, err: true},
+		{name: "ID with a space", resolver: &resolver{}, providers: []provider.Provider{{ID: "one two", Name: "One", NameServers: []string{"dns.example"}}}, err: true},
+		{name: "ID with digits and a hyphen", resolver: &resolver{}, providers: []provider.Provider{{ID: "dns-1", Name: "One", NameServers: []string{"dns.example"}}}},
+		{name: "ID with a leading hyphen", resolver: &resolver{}, providers: []provider.Provider{{ID: "-one", Name: "One", NameServers: []string{"dns.example"}}}, err: true},
+		{name: "ID with a trailing hyphen", resolver: &resolver{}, providers: []provider.Provider{{ID: "one-", Name: "One", NameServers: []string{"dns.example"}}}, err: true},
+		{name: "ID too long", resolver: &resolver{}, providers: []provider.Provider{{ID: strings.Repeat("a", 59), Name: "One", NameServers: []string{"dns.example"}}}, err: true},
 		{name: "no name", resolver: &resolver{}, providers: []provider.Provider{{ID: "one", NameServers: []string{"dns.example"}}}, err: true},
 		{name: "no name servers", resolver: &resolver{}, providers: []provider.Provider{{ID: "one", Name: "One"}}, err: true},
 		{name: "invalid name-server domain", resolver: &resolver{}, providers: []provider.Provider{{ID: "one", Name: "One", NameServers: []string{"dns..example"}}}, err: true},
@@ -267,5 +274,118 @@ func TestZoneName(t *testing.T) {
 		if _, err := provider.ZoneName(in); !errors.Is(err, provider.ErrInvalidInput) {
 			t.Errorf("ZoneName(%q): got %v; want ErrInvalidInput", in, err)
 		}
+	}
+}
+
+func TestDiscoverTestDomains(t *testing.T) {
+	for _, order := range []string{"short ID first", "long ID first"} {
+		t.Run(order, func(t *testing.T) {
+			ps := append(providers(), provider.Provider{ID: "one-two", Name: "One Two DNS", NameServers: []string{"one-two.example"}})
+			if order == "long ID first" {
+				slices.Reverse(ps)
+			}
+
+			r := &resolver{records: map[string][]string{
+				"example.com.":             {"ns1.dns-one.example."},
+				"sc-one.example.":          {"two.example."},
+				"sc-unknown-test.example.": {"two.example."},
+			}}
+
+			base, err := provider.NewRegistry(r, ps...)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			reg := base.WithTestDomains()
+
+			tests := []struct {
+				domain, provider, domainOut string
+				test                        bool
+				err                         error
+			}{
+				{domain: "sc-one-test.example", provider: "one", domainOut: "sc-one-test.example", test: true},
+				{domain: "SC-One-Test1.Example.", provider: "one", domainOut: "sc-one-test1.example", test: true},
+				{domain: "sc-two-x.example", provider: "two", domainOut: "sc-two-x.example", test: true},
+				{domain: "sc-one-two-x.example", provider: "one-two", domainOut: "sc-one-two-x.example", test: true},
+				{domain: "sc-one-twox.example", provider: "one", domainOut: "sc-one-twox.example", test: true},
+				{domain: "example.com", provider: "one", domainOut: "example.com"},
+				{domain: "sc-one.example", provider: "two", domainOut: "sc-one.example"},
+				{domain: "sc-unknown-test.example", provider: "two", domainOut: "sc-unknown-test.example"},
+				{domain: "sc-onex-test.example", err: provider.ErrNoClaim},
+				{domain: "one-test.example", err: provider.ErrNoClaim},
+				{domain: "www.sc-one-test.example", err: provider.ErrNoClaim},
+				{domain: "sc-one-.example", err: provider.ErrInvalidInput},
+			}
+
+			for _, tt := range tests {
+				r.asked = nil
+
+				claim, err := reg.Discover(t.Context(), tt.domain)
+				if tt.err != nil {
+					if !errors.Is(err, tt.err) || claim != nil {
+						t.Errorf("%s: got %v, %v; want error %v", tt.domain, claim, err, tt.err)
+					}
+
+					continue
+				}
+
+				if err != nil {
+					t.Errorf("%s: %v", tt.domain, err)
+
+					continue
+				}
+
+				if claim.Provider.ID != tt.provider || claim.Domain != tt.domainOut || claim.TestDomain != tt.test {
+					t.Errorf("%s: got %+v; want %s for %s, test domain %v", tt.domain, claim, tt.provider, tt.domainOut, tt.test)
+				}
+
+				if tt.test && (claim.NameServers != nil || r.asked != nil) {
+					t.Errorf("%s: got name servers %v after asking %v; want no lookup", tt.domain, claim.NameServers, r.asked)
+				}
+			}
+
+			if _, err := base.Discover(t.Context(), "sc-one-test.example"); !errors.Is(err, provider.ErrNoClaim) {
+				t.Errorf("registry without test domains: got %v; want ErrNoClaim", err)
+			}
+		})
+	}
+}
+
+func TestTestDomainCopies(t *testing.T) {
+	reg, err := provider.NewRegistry(&resolver{}, providers()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reg = reg.WithTestDomains()
+
+	claim, err := reg.Discover(t.Context(), "sc-one-test.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	claim.Provider.NameServers[0] = "elsewhere.example"
+
+	claim, err = reg.Discover(t.Context(), "sc-one-test.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if claim.Provider.NameServers[0] != "dns-one.example" {
+		t.Errorf("name servers changed to %v", claim.Provider.NameServers)
+	}
+}
+
+func TestLongestIDTestDomain(t *testing.T) {
+	id := strings.Repeat("a", 58)
+
+	reg, err := provider.NewRegistry(&resolver{}, provider.Provider{ID: id, Name: "Long", NameServers: []string{"dns.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	claim, err := reg.WithTestDomains().Discover(t.Context(), "sc-"+id+"-x.example")
+	if err != nil || claim.Provider.ID != id || !claim.TestDomain {
+		t.Fatalf("got %+v, %v; want a test claim for the 58-character ID", claim, err)
 	}
 }
