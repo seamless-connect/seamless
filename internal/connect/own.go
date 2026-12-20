@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -226,8 +227,10 @@ type flow struct {
 	// says that it carries a valid signature of the service provider.
 	Query  string `json:"q"`
 	Signed bool   `json:"g,omitempty"`
-	// State ties the DNS provider's answer to this browser.
-	State string `json:"t"`
+	// State ties the DNS provider's answer to this browser, and Verifier
+	// is the PKCE code verifier of the sign-in.
+	State    string `json:"t"`
+	Verifier string `json:"v"`
 }
 
 // applyOwn handles an apply request for a domain claimed by a driver. It
@@ -271,6 +274,7 @@ func (s *server) applyOwn(ctx context.Context, w http.ResponseWriter, r *http.Re
 		Query:      r.URL.RawQuery,
 		Signed:     a.signed,
 		State:      rand.Text(),
+		Verifier:   verifier(),
 	}
 
 	var value bytes.Buffer
@@ -300,7 +304,7 @@ func (s *server) applyOwn(ctx context.Context, w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	location, err := s.own.drivers[c.Provider.ID].AuthorizeURL(f.State)
+	location, err := s.own.drivers[c.Provider.ID].AuthorizeURL(f.State, f.Verifier)
 	if err != nil {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
@@ -311,6 +315,16 @@ func (s *server) applyOwn(ctx context.Context, w http.ResponseWriter, r *http.Re
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Location", location)
 	w.WriteHeader(http.StatusFound)
+}
+
+// verifier returns a new PKCE code verifier: 32 random bytes in base64url,
+// 43 characters, the shortest RFC 7636 Section 4.1 allows, since it takes
+// room in the cookie.
+func verifier() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b) // never fails
+
+	return base64.RawURLEncoding.EncodeToString(b)
 }
 
 // cookieName is the name of the flow cookie. Over https it has the
@@ -384,7 +398,7 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	zone, err := d.Zone(ctx, q.Get("code"), f.State, f.Domain)
+	zone, err := d.Zone(ctx, q.Get("code"), f.State, f.Verifier, f.Domain)
 	if err != nil {
 		s.zoneFailed(w, r, a, err)
 

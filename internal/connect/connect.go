@@ -103,11 +103,14 @@ type Driver interface {
 	// AuthorizeURL returns the page where the user signs in at the
 	// provider and lets Seamless at their account. The provider sends them
 	// back to RedirectURL with state and a code, or an error parameter.
-	AuthorizeURL(state string) (string, error)
-	// Zone trades the code that came back with state for access to the
-	// user's account, checks that the account holds zone, and returns its
-	// records. Errors wrap those of package provider.
-	Zone(ctx context.Context, code, state, zone string) ([]dnszone.Record, error)
+	// verifier is a PKCE code verifier (RFC 7636), new for each sign-in
+	// and kept from the browser until Zone: a driver whose provider takes
+	// PKCE sends its S256 challenge, and others ignore it.
+	AuthorizeURL(state, verifier string) (string, error)
+	// Zone trades the code that came back with state, and verifier, for
+	// access to the user's account, checks that the account holds zone,
+	// and returns its records. Errors wrap those of package provider.
+	Zone(ctx context.Context, code, state, verifier, zone string) ([]dnszone.Record, error)
 }
 
 // CallbackURL returns the URL where the DNS provider with the ID
