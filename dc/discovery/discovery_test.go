@@ -99,6 +99,7 @@ func TestDiscover(t *testing.T) {
 
 	want := &discovery.Settings{
 		Domain:              "example.com",
+		Record:              "connect.example.net/dc",
 		ProviderID:          "dns.example.net",
 		ProviderName:        "Example DNS",
 		ProviderDisplayName: "Example DNS Brand",
@@ -286,9 +287,14 @@ func TestDiscoverRecords(t *testing.T) {
 
 			c := discovery.Client{Resolver: r, HTTP: srv}
 
-			_, err := c.Discover(t.Context(), "example.com")
+			s, err := c.Discover(t.Context(), "example.com")
 			if !errors.Is(err, tt.want) || (tt.want == nil) != (err == nil) {
 				t.Fatalf("Discover error = %v, want %v", err, tt.want)
+			}
+
+			// The settings name the record they came from: the one asked last.
+			if record := strings.TrimSuffix(strings.TrimPrefix(tt.asked, "https://"), "/v2/example.com/settings"); s != nil && s.Record != record {
+				t.Errorf("Record = %q, want %q", s.Record, record)
 			}
 
 			last := ""
